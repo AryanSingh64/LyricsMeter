@@ -12,6 +12,7 @@ namespace LyricsMeter
         internal string Source, Artist, Title, Album;
         internal GlobalSystemMediaTransportControlsSession Session;
         internal Windows.Storage.Streams.IRandomAccessStreamReference Artwork;
+        internal long ArtworkRevision;
         internal double Duration;
         internal double? Position;
 
@@ -42,6 +43,7 @@ namespace LyricsMeter
         private DateTime _nextMetadata;
         private double _lastTimelineDuration = -1;
         private int _metadataChanged;
+        private long _artworkRevision;
         private bool _disposed;
         private readonly object _sessionLock = new object();
 
@@ -163,6 +165,7 @@ namespace LyricsMeter
                             media.Artist = item.Artist;
                             media.Album = item.AlbumTitle;
                             media.Artwork = item.Thumbnail;
+                            media.ArtworkRevision = ++_artworkRevision;
                             if (string.IsNullOrWhiteSpace(media.Artist) && !string.IsNullOrEmpty(media.Title))
                             {
                                 int split = media.Title.IndexOf(" - ", StringComparison.Ordinal);
@@ -182,6 +185,7 @@ namespace LyricsMeter
                     {
                         media.Title = _metadata.Title; media.Artist = _metadata.Artist;
                         media.Album = _metadata.Album; media.Artwork = _metadata.Artwork;
+                        media.ArtworkRevision = _metadata.ArtworkRevision;
                     }
                     return media;
                 }

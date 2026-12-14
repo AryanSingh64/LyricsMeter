@@ -62,6 +62,11 @@ namespace LyricsMeter
         private PlayingMedia _media;
         private string _artKey;
         private int _artVersion;
+        private long _artRevision;
+        private Windows.Storage.Streams.IRandomAccessStreamReference _artReference;
+        private bool _loadingArt;
+        private string _artDigest;
+        private DateTime _retryArtAt;
         private bool _busy;
         private double _seconds, _length;
         private TimeSpan _start;
@@ -147,6 +152,9 @@ namespace LyricsMeter
                 EndDrag();
                 ++_artVersion;
                 _artKey = null;
+                _artReference = null;
+                _artDigest = null;
+                _loadingArt = false;
                 _media = null;
                 FinishGlyphMotion();
                 DropCardSurface();
@@ -626,25 +634,35 @@ namespace LyricsMeter
 
         internal void SetMedia(PlayingMedia media)
         {
-            bool receivedCover = media.Artwork != null && (_media == null || _media.Artwork == null);
             _media = media;
             _title.Text = media.Title ?? media.Source ?? "Music";
             _artist.Text = media.Artist;
             string key = media.Source + "\n" + media.Title + "\n" + media.Artist + "\n" + media.Album;
-            if (key == _artKey && !receivedCover) return;
+            bool trackChanged = key != _artKey;
+            bool updated = media.ArtworkRevision != _artRevision || !ReferenceEquals(media.Artwork, _artReference);
+            if (!trackChanged && (_loadingArt || (!updated && (_artwork != null || DateTime.UtcNow < _retryArtAt)))) return;
             _artKey = key;
-            Array.Clear(_rejected, 0, _rejected.Length);
+            _artRevision = media.ArtworkRevision;
+            _artReference = media.Artwork;
+            if (trackChanged || media.Artwork == null)
+            {
+                if (_artwork != null) { _artwork.Dispose(); _artwork = null; }
+                _artDigest = null;
+                FinishGlyphMotion();
+                DropCardSurface();
+                Invalidate(true);
+                LayoutPlayer();
+            }
+            if (trackChanged) Array.Clear(_rejected, 0, _rejected.Length);
             LoadCover(media, ++_artVersion);
         }
 
         private async void LoadCover(PlayingMedia media, int version)
         {
-            if (_artwork != null) { _artwork.Dispose(); _artwork = null; }
-            FinishGlyphMotion();
-            DropCardSurface();
-            Invalidate(true);
-            LayoutPlayer();
+            _loadingArt = false;
+            _retryArtAt = DateTime.UtcNow.AddSeconds(3);
             if (media.Artwork == null) return;
+            _loadingArt = true;
             try
             {
                 using (var timeout = new CancellationTokenSource(3000))
@@ -658,19 +676,30 @@ namespace LyricsMeter
                     byte[] bytes = new byte[count];
                     reader.ReadBytes(bytes);
                     if (IsDisposed || _artVersion != version) return;
+                    string digest;
+                    using (var hash = System.Security.Cryptography.SHA256.Create())
+                        digest = Convert.ToBase64String(hash.ComputeHash(bytes));
+                    // Metadata and thumbnails can arrive separately. Compare the bytes
+                    // so fresh metadata can replace a delayed cover without repainting
+                    // the same image on every metadata poll.
+                    if (digest == _artDigest && _artwork != null) return;
                     using (var data = new MemoryStream(bytes))
                     using (var image = Image.FromStream(data))
                     {
                         double scale = Math.Min(1, Math.Min(ClientSize.Width / (double)image.Width,
                             Screen.FromPoint(_anchor).WorkingArea.Height / (double)image.Height));
-                        _artwork = new Bitmap(image, Math.Max(1, (int)Math.Round(image.Width * scale)),
+                        var artwork = new Bitmap(image, Math.Max(1, (int)Math.Round(image.Width * scale)),
                             Math.Max(1, (int)Math.Round(image.Height * scale)));
+                        if (_artwork != null) _artwork.Dispose();
+                        _artwork = artwork;
+                        _artDigest = digest;
                     }
                     LayoutPlayer();
                     ArtworkChanged();
                 }
             }
             catch (Exception) { } // Media sessions can revoke artwork while switching tracks.
+            finally { if (_artVersion == version) _loadingArt = false; }
         }
 
         private static string Clock(double seconds)
