@@ -9,9 +9,6 @@ obj/
 
 # Build artifacts
 *.exe
-*.apk
-*.dex
-*.class
 *.o
 platforms/*/build/
 !resources/*.ico
@@ -21,3 +18,23 @@ Thumbs.db
 ehthumbs.db
 Desktop.ini
 $RECYCLE.BIN/
+
+# Local web dependencies, caches and builds
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+npm-debug.log*
+coverage/
+
+# Local configuration and installer output
+.env
+.env.*
+!.env.example
+dist/
+*.nupkg
+*.pdb
+.DS_Store
+xcuserdata/
+platforms/linux/lyricsmeter
+__pycache__/

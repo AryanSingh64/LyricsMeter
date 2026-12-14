@@ -3,60 +3,22 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.Drawing.Text;
-using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
-namespace NetSpeedLite
+namespace LyricsMeter
 {
     public class FlyoutForm : Form
     {
-        [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
-        private static extern bool UpdateLayeredWindow(
-            IntPtr hwnd, IntPtr hdcDst, IntPtr pptDst, ref SIZE psize,
-            IntPtr hdcSrc, ref POINT pptSrc, uint crKey, ref BLENDFUNCTION pblend, uint dwFlags);
-
-        [DllImport("user32.dll", ExactSpelling = true, SetLastError = true)]
-        private static extern IntPtr GetDC(IntPtr hWnd);
-
-        [DllImport("user32.dll", ExactSpelling = true)]
-        private static extern int ReleaseDC(IntPtr hWnd, IntPtr hDC);
-
-        [DllImport("gdi32.dll", ExactSpelling = true, SetLastError = true)]
-        private static extern IntPtr CreateCompatibleDC(IntPtr hDC);
-
-        [DllImport("gdi32.dll", ExactSpelling = true, SetLastError = true)]
-        private static extern bool DeleteDC(IntPtr hdc);
-
-        [DllImport("gdi32.dll", ExactSpelling = true)]
-        private static extern IntPtr SelectObject(IntPtr hDC, IntPtr hObject);
-
-        [DllImport("gdi32.dll", ExactSpelling = true, SetLastError = true)]
-        private static extern bool DeleteObject(IntPtr hObject);
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct POINT { public int x; public int y; }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct SIZE { public int cx; public int cy; }
-
-        [StructLayout(LayoutKind.Sequential, Pack = 1)]
-        private struct BLENDFUNCTION
-        {
-            public byte BlendOp;
-            public byte BlendFlags;
-            public byte SourceConstantAlpha;
-            public byte AlphaFormat;
-        }
-
-        private const byte AC_SRC_OVER = 0x00;
-        private const byte AC_SRC_ALPHA = 0x01;
-        private const uint ULW_ALPHA = 0x00000002;
-
         private Bitmap _backBuffer;
         private Graphics _gfx;
         private float _dpiScale = 1.0f;
+        private ThemePalette _theme = ThemePalette.For(0, false);
 
-        private Font _titleFont;
+        internal void ApplyTheme(ThemePalette theme)
+        {
+            if (theme != null) _theme = theme;
+        }
+
         private Font _labelFont;
         private Font _valueFont;
         private Font _subFont;
@@ -80,6 +42,7 @@ namespace NetSpeedLite
             this.StartPosition = FormStartPosition.Manual;
             this.AutoScaleMode = AutoScaleMode.None;
             this.TopMost = true;
+            DoubleBuffered = true;
 
             UpdateMetrics();
         }
@@ -90,7 +53,7 @@ namespace NetSpeedLite
             {
                 CreateParams cp = base.CreateParams;
                 cp.Style = unchecked((int)0x84000000); // WS_POPUP | WS_CLIPSIBLINGS
-                cp.ExStyle |= 0x08080088;             // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_LAYERED
+                cp.ExStyle |= 0x08000088;             // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TOPMOST
                 return cp;
             }
         }
@@ -105,50 +68,45 @@ namespace NetSpeedLite
                 if (_dpiScale < 1.0f) _dpiScale = 1.0f;
             }
 
-            if (_titleFont != null) _titleFont.Dispose();
             if (_labelFont != null) _labelFont.Dispose();
             if (_valueFont != null) _valueFont.Dispose();
             if (_subFont != null) _subFont.Dispose();
 
-            _titleFont = new Font("Segoe UI Semibold", 8.5f, FontStyle.Regular, GraphicsUnit.Point);
             _labelFont = new Font("Segoe UI", 7.5f, FontStyle.Regular, GraphicsUnit.Point);
             _valueFont = new Font("Segoe UI Semibold", 10.5f, FontStyle.Regular, GraphicsUnit.Point);
             _subFont = new Font("Segoe UI", 7.5f, FontStyle.Regular, GraphicsUnit.Point);
 
             this.Width = (int)Math.Ceiling(282.0f * _dpiScale);
-            this.Height = (int)Math.Ceiling(136.0f * _dpiScale);
+            this.Height = (int)Math.Ceiling(108.0f * _dpiScale);
 
             if (_gfx != null) { _gfx.Dispose(); _gfx = null; }
             if (_backBuffer != null) { _backBuffer.Dispose(); _backBuffer = null; }
 
             _backBuffer = new Bitmap(this.Width, this.Height, PixelFormat.Format32bppPArgb);
+            using (var outline = LiquidGlass.RoundedRect(ClientRectangle, 11f * _dpiScale))
+                Region = new Region(outline);
             _gfx = Graphics.FromImage(_backBuffer);
             _gfx.SmoothingMode = SmoothingMode.AntiAlias;
-            _gfx.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            _gfx.TextRenderingHint = TextRenderingHint.AntiAlias;
             _gfx.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            _gfx.CompositingQuality = CompositingQuality.HighQuality;
         }
 
-        public void PositionAboveWidget(Rectangle widgetBounds)
+        public void PositionAboveWidget(Rectangle widgetBounds, int gap)
         {
             Screen scr = Screen.FromRectangle(widgetBounds);
             Rectangle wa = scr.WorkingArea;
 
-            int gap = (int)(8.0f * _dpiScale);
-            int x = widgetBounds.Right - this.Width;
+            int x = Math.Max(wa.Left, Math.Min(widgetBounds.Left, wa.Right - Width));
             int y = widgetBounds.Top - this.Height - gap;
 
-            if (x < wa.Left + 8) x = wa.Left + 8;
-            if (x + this.Width > wa.Right - 8) x = wa.Right - this.Width - 8;
             if (y < wa.Top + 8) y = widgetBounds.Bottom + gap;
 
-            this.Location = new Point(x, y);
+            this.Location = new Point(x, Math.Max(wa.Top, Math.Min(y, wa.Bottom - Height)));
         }
 
         public void Render(
-            bool isLight,
-            Color downAccent,
-            Color upAccent,
-            string adapterName,
+            ThemePalette theme,
             double downBps,
             double upBps,
             double peakDownBps,
@@ -161,72 +119,32 @@ namespace NetSpeedLite
             int historyHead)
         {
             if (this.IsDisposed || !this.IsHandleCreated) return;
+            if (theme != null) _theme = theme;
 
             Graphics g = _gfx;
             int w = _backBuffer.Width;
             int h = _backBuffer.Height;
             float s = _dpiScale;
 
-            g.Clear(Color.Transparent);
+            g.Clear(_theme.MenuBack);
 
-            // Outer translucent glass card (borderless soft edge)
-            RectangleF cardRect = new RectangleF(1f, 1f, w - 2.0f, h - 2.0f);
+            // Liquid glass telemetry card.
+            RectangleF cardRect = new RectangleF(0.5f, 0.5f, w - 1.0f, h - 1.0f);
             float radius = 11.0f * s;
-            using (GraphicsPath cardPath = CreateRoundedRect(cardRect, radius))
-            {
-                Color topFill = isLight
-                    ? Color.FromArgb(255, 255, 255, 255)
-                    : Color.FromArgb(255, 22, 27, 38);
-                Color botFill = isLight
-                    ? Color.FromArgb(255, 241, 245, 249)
-                    : Color.FromArgb(255, 14, 18, 28);
-
-                using (LinearGradientBrush bg = new LinearGradientBrush(cardRect, topFill, botFill, LinearGradientMode.Vertical))
-                {
-                    bg.WrapMode = WrapMode.TileFlipXY;
-                    g.FillPath(bg, cardPath);
-                }
-
-                Color border = isLight
-                    ? Color.FromArgb(255, 203, 213, 225)
-                    : Color.FromArgb(255, 42, 50, 68);
-                using (Pen borderPen = new Pen(border, 1.0f))
-                {
-                    g.DrawPath(borderPen, cardPath);
-                }
-            }
+            LiquidGlass.DrawCard(g, cardRect, radius, _theme);
 
             float pad = 13.0f * s;
-            Color primaryTxt = isLight ? Color.FromArgb(245, 15, 23, 42) : Color.FromArgb(248, 248, 250, 252);
-            Color mutedTxt = isLight ? Color.FromArgb(180, 71, 85, 105) : Color.FromArgb(175, 148, 163, 184);
-            Color dividerCol = isLight ? Color.FromArgb(24, 15, 23, 42) : Color.FromArgb(26, 255, 255, 255);
-
-            // Header: live status dot + adapter name
-            float dotSize = 6.5f * s;
-            float headerY = 11.0f * s;
-            using (SolidBrush dotBrush = new SolidBrush(Color.FromArgb(245, 52, 211, 153)))
-            {
-                g.FillEllipse(dotBrush, pad, headerY + 4.0f * s, dotSize, dotSize);
-            }
-            RectangleF titleRect = new RectangleF(pad + dotSize + 6.0f * s, headerY, w - (pad * 2 + dotSize + 6.0f * s), 16.0f * s);
-            using (SolidBrush titleBrush = new SolidBrush(primaryTxt))
-            {
-                g.DrawString(adapterName, _titleFont, titleBrush, titleRect, _ellipsisFormat);
-            }
-
-            // Subtle divider
-            float divY = 32.0f * s;
-            using (Pen divPen = new Pen(dividerCol, 1.0f))
-            {
-                g.DrawLine(divPen, pad, divY, w - pad, divY);
-            }
+            Color primaryTxt = _theme.Ink;
+            Color mutedTxt = _theme.Muted;
+            Color downAccent = _theme.Down;
+            Color upAccent = _theme.Up;
 
             // Two-column metrics: Download (left) | Upload (right)
             float col1X = pad;
             float col2X = w * 0.52f;
-            float rowLabelY = 39.0f * s;
-            float rowValY = 51.0f * s;
-            float rowSubY = 70.0f * s;
+            float rowLabelY = 11.0f * s;
+            float rowValY = 23.0f * s;
+            float rowSubY = 42.0f * s;
 
             using (SolidBrush downBrush = new SolidBrush(downAccent))
             using (SolidBrush upBrush = new SolidBrush(upAccent))
@@ -252,12 +170,12 @@ namespace NetSpeedLite
 
             // Bottom sparkline box
             float gx = pad;
-            float gy = 90.0f * s;
+            float gy = 62.0f * s;
             float gw = w - pad * 2.0f;
             float gh = h - gy - 12.0f * s;
-            DrawFlyoutSparkline(g, gx, gy, gw, gh, isLight, downAccent, upAccent, downHistory, upHistory, historyHead);
+            DrawFlyoutSparkline(g, gx, gy, gw, gh, _theme.Light, downAccent, upAccent, downHistory, upHistory, historyHead);
 
-            CommitLayeredBitmap(_backBuffer);
+            Invalidate();
         }
 
         private void DrawFlyoutSparkline(
@@ -268,16 +186,20 @@ namespace NetSpeedLite
             int len = downHistory.Length;
             if (len < 2 || w <= 4f || h <= 4f) return;
 
-            // Subtle inset background
+            // Subtle inset well
             RectangleF boxRect = new RectangleF(x, y, w, h);
-            using (GraphicsPath boxPath = CreateRoundedRect(boxRect, 5.0f * _dpiScale))
+            using (GraphicsPath boxPath = LiquidGlass.RoundedRect(boxRect, 5.0f * _dpiScale))
             {
                 Color boxBg = isLight
-                    ? Color.FromArgb(255, 232, 238, 246)
-                    : Color.FromArgb(255, 10, 13, 20);
+                    ? Color.FromArgb(34, 15, 23, 42)
+                    : Color.FromArgb(80, 0, 0, 0);
                 using (SolidBrush b = new SolidBrush(boxBg))
                 {
                     g.FillPath(b, boxPath);
+                }
+                using (Pen rim = new Pen(isLight ? Color.FromArgb(40, 15, 23, 42) : Color.FromArgb(26, 255, 255, 255), 1f))
+                {
+                    g.DrawPath(rim, boxPath);
                 }
             }
 
@@ -328,50 +250,11 @@ namespace NetSpeedLite
             }
         }
 
-        private void CommitLayeredBitmap(Bitmap bitmap)
+        protected override void OnPaint(PaintEventArgs e)
         {
-            IntPtr screenDc = GetDC(IntPtr.Zero);
-            IntPtr memDc = CreateCompatibleDC(screenDc);
-            IntPtr hBitmap = IntPtr.Zero;
-            IntPtr oldBitmap = IntPtr.Zero;
-
-            try
-            {
-                hBitmap = bitmap.GetHbitmap(Color.FromArgb(0));
-                oldBitmap = SelectObject(memDc, hBitmap);
-
-                SIZE size = new SIZE { cx = bitmap.Width, cy = bitmap.Height };
-                POINT pointSource = new POINT { x = 0, y = 0 };
-                BLENDFUNCTION blend = new BLENDFUNCTION
-                {
-                    BlendOp = AC_SRC_OVER,
-                    BlendFlags = 0,
-                    SourceConstantAlpha = 255,
-                    AlphaFormat = AC_SRC_ALPHA
-                };
-
-                UpdateLayeredWindow(this.Handle, screenDc, IntPtr.Zero, ref size, memDc, ref pointSource, 0, ref blend, ULW_ALPHA);
-            }
-            finally
-            {
-                if (oldBitmap != IntPtr.Zero) SelectObject(memDc, oldBitmap);
-                if (hBitmap != IntPtr.Zero) DeleteObject(hBitmap);
-                DeleteDC(memDc);
-                ReleaseDC(IntPtr.Zero, screenDc);
-            }
+            if (_backBuffer != null) e.Graphics.DrawImageUnscaled(_backBuffer, 0, 0);
         }
 
-        private static GraphicsPath CreateRoundedRect(RectangleF bounds, float radius)
-        {
-            float d = radius * 2.0f;
-            GraphicsPath path = new GraphicsPath();
-            path.AddArc(bounds.X, bounds.Y, d, d, 180, 90);
-            path.AddArc(bounds.Right - d, bounds.Y, d, d, 270, 90);
-            path.AddArc(bounds.Right - d, bounds.Bottom - d, d, d, 0, 90);
-            path.AddArc(bounds.X, bounds.Bottom - d, d, d, 90, 90);
-            path.CloseFigure();
-            return path;
-        }
 
         protected override void Dispose(bool disposing)
         {
@@ -379,7 +262,6 @@ namespace NetSpeedLite
             {
                 if (_gfx != null) { _gfx.Dispose(); _gfx = null; }
                 if (_backBuffer != null) { _backBuffer.Dispose(); _backBuffer = null; }
-                if (_titleFont != null) _titleFont.Dispose();
                 if (_labelFont != null) _labelFont.Dispose();
                 if (_valueFont != null) _valueFont.Dispose();
                 if (_subFont != null) _subFont.Dispose();

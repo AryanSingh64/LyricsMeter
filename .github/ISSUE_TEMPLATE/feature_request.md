@@ -1,6 +1,6 @@
 ---
 name: Feature Request
-about: Suggest an idea or enhancement for NetSpeedLite
+about: Suggest an idea or enhancement for LyricsMeter
 title: '[FEATURE] '
 labels: enhancement
 assignees: ''

@@ -15,7 +15,7 @@ for arg in "$@"; do
             ;;
         -h|--help)
             cat <<EOF
-NetSpeedLite Linux Installer
+LyricsMeter Linux Installer
 
 Usage: ./install.sh [--user]
   --user    Install to ~/.local/bin and ~/.local/share/applications (no sudo)
@@ -29,30 +29,20 @@ EOF
     esac
 done
 
-if ! command -v gcc >/dev/null 2>&1 && ! command -v clang >/dev/null 2>&1; then
-    echo "Error: gcc or clang is required to build NetSpeedLite." >&2
-    exit 1
+if [ -f lyricsmeter.c ]; then
+    make
 fi
-
-CC_BIN="${CC:-}"
-if [ -z "$CC_BIN" ]; then
-    if command -v gcc >/dev/null 2>&1; then
-        CC_BIN="gcc"
-    else
-        CC_BIN="clang"
-    fi
-fi
-
-echo "Building NetSpeedLite with $CC_BIN..."
-make CC="$CC_BIN" clean all
-
-echo "Installing to $PREFIX..."
+install_files() {
+    "$@" install -Dm755 lyricsmeter "$PREFIX/bin/lyricsmeter"
+    "$@" install -Dm755 lyricsmeter-media "$PREFIX/bin/lyricsmeter-media"
+    "$@" install -Dm644 lyricsmeter.desktop "$PREFIX/share/applications/lyricsmeter.desktop"
+}
 if [ "$USER_INSTALL" -eq 1 ] || [ "$(id -u)" -eq 0 ]; then
-    make PREFIX="$PREFIX" install
+    install_files
 else
-    sudo make PREFIX="$PREFIX" install
+    install_files sudo
 fi
 
 echo ""
-echo "Installed: $PREFIX/bin/netspeedlite"
-echo "Run 'netspeedlite --tui' for live terminal monitor, or 'netspeedlite --waybar' for Waybar."
+echo "Installed: $PREFIX/bin/lyricsmeter"
+echo "Run 'lyricsmeter --tui' for live terminal monitor, or 'lyricsmeter --waybar' for Waybar."

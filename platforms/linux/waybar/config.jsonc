@@ -1,9 +1,17 @@
 {
-  "custom/netspeedlite": {
-    "exec": "netspeedlite --waybar --interval 1000",
+  "custom/lyrics": {
+    "exec": "lyricsmeter-media waybar",
+    "return-type": "json",
+    "on-click": "lyricsmeter-media play-pause",
+    "on-scroll-up": "lyricsmeter-media next",
+    "on-scroll-down": "lyricsmeter-media previous",
+    "max-length": 60
+  },
+  "custom/lyricsmeter": {
+    "exec": "lyricsmeter --waybar --interval 1000",
     "return-type": "json",
     "restart-interval": 5,
     "tooltip": true,
-    "on-click": "xdg-terminal-exec netspeedlite --tui || foot -e netspeedlite --tui || kitty -e netspeedlite --tui"
+    "on-click": "xdg-terminal-exec lyricsmeter --tui || foot -e lyricsmeter --tui || kitty -e lyricsmeter --tui"
   }
 }

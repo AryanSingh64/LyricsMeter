@@ -1,23 +1,11 @@
-# NetSpeedLite for macOS
+# LyricsMeter for macOS
 
-Ultra-lightweight, zero-dependency native Swift menu bar network speed monitor for macOS 12+ (Universal Apple Silicon `arm64` + Intel `x86_64`).
+Show upload and download speeds in the menu bar on macOS 12 or later. Click the meter for the graph or right-click for themes and units.
 
-## Features
-- Live download & upload speed in the macOS menu bar (`NSStatusBar`) using `getifaddrs` (`AF_LINK` / `if_data`)
-- Dark-first popover (`NSPopover`) with live 60-second dual-line sparkline, peak speed, and session totals
-- 5 built-in themes: **Midnight**, **Emerald**, **Amber**, **Rose**, and **Frost** (light)
-- Toggle between **Bytes/s** (`KB/s`, `MB/s`, `GB/s`) and **Bits/s** (`Kbps`, `Mbps`, `Gbps`)
-- Right-click context menu with **Launch at Login** (macOS 13+ `SMAppService`), theme switcher, and session reset
+On a Mac with Xcode Command Line Tools, run `bash platforms/macos/build_macos.sh` from the repository root. Open `platforms/macos/build/LyricsMeter-macOS.pkg` to install in Applications. The build also creates a portable ZIP. Both support Intel and Apple Silicon.
 
-## Build
-Requires macOS with Xcode Command Line Tools (`swiftc`, `lipo`, `xcrun`).
+Local builds use an ad-hoc app signature.
 
-```bash
-cd platforms/macos
-chmod +x build_macos.sh
-./build_macos.sh
-```
+The build-and-install ZIP includes the source. Extract it and double-click **Install.command** on the Mac to compile both CPU versions and open the package installer.
 
-Outputs:
-- `platforms/macos/build/NetSpeedLite.app` (Universal `arm64` + `x86_64`)
-- `platforms/macos/build/NetSpeedLite-macOS.zip`
+Open **Music** in the meter and allow Automation access for Music or Spotify. The panel follows the current line and offers full lyrics, previous, play/pause and next.

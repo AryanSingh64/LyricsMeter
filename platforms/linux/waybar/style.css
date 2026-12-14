@@ -1,4 +1,4 @@
-#custom-netspeedlite {
+#custom-lyricsmeter {
   padding: 0 10px;
   margin: 0 4px;
   border-radius: 8px;
@@ -9,15 +9,15 @@
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
-#custom-netspeedlite.idle {
+#custom-lyricsmeter.idle {
   color: #94a3b8;
 }
 
-#custom-netspeedlite.active {
+#custom-lyricsmeter.active {
   color: #38bdf8;
 }
 
-#custom-netspeedlite.high {
+#custom-lyricsmeter.high {
   color: #34d399;
   background-color: rgba(6, 78, 59, 0.65);
 }

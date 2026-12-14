@@ -1,16 +1,18 @@
 import AppKit
+import SwiftUI
 import ServiceManagement
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private let monitor = NetworkMonitor()
     private var statusItem: NSStatusItem!
     private let popover = NSPopover()
+    private let musicPopover = NSPopover()
     private let popoverVC = PopoverViewController()
     private var timer: Timer?
 
     private let defaults = UserDefaults.standard
-    private let unitKey = "NetSpeedLite.UseBits"
-    private let themeKey = "NetSpeedLite.Theme"
+    private let unitKey = "LyricsMeter.UseBits"
+    private let themeKey = "LyricsMeter.Theme"
 
     private var useBits: Bool {
         get { defaults.bool(forKey: unitKey) }
@@ -32,6 +34,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var latestUpBps: Double = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // Carry existing users' preferences across the bundle identifier change.
+        if let old = defaults.persistentDomain(forName: "com.netspeedlite.macos") {
+            for (key, previous) in [(unitKey, "NetSpeedLite.UseBits"), (themeKey, "NetSpeedLite.Theme")] {
+                if defaults.object(forKey: key) == nil, let value = old[previous] {
+                    defaults.set(value, forKey: key)
+                }
+            }
+        }
         NSApp.setActivationPolicy(.accessory)
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
@@ -45,6 +55,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         popover.contentViewController = popoverVC
         popover.behavior = .transient
+        musicPopover.behavior = .transient
+        musicPopover.delegate = self
+        popoverVC.onMusic = { [weak self] in self?.showMusic() }
         popover.animates = true
 
         popoverVC.onToggleUnit = { [weak self] in
@@ -127,6 +140,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func showContextMenu(_ sender: NSStatusBarButton) {
         let menu = NSMenu()
+        let music = NSMenuItem(title: "Lyrics and playback", action: #selector(showMusic), keyEquivalent: "m")
+        music.target = self
+        menu.addItem(music)
 
         let unitTitle = useBits ? "Switch to Bytes/s (KB/s, MB/s)" : "Switch to Bits/s (Kbps, Mbps)"
         let unitItem = NSMenuItem(title: unitTitle, action: #selector(menuToggleUnit), keyEquivalent: "u")
@@ -158,7 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
-        let quitItem = NSMenuItem(title: "Quit NetSpeedLite", action: #selector(menuQuit), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: "Quit LyricsMeter", action: #selector(menuQuit), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
 
@@ -170,6 +186,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func menuToggleUnit() {
         useBits.toggle()
         refreshUI()
+    }
+
+    @objc private func showMusic() {
+        guard let button = statusItem.button else { return }
+        popover.performClose(nil)
+        musicPopover.contentViewController = NSHostingController(rootView: MusicPanel().padding().frame(width: 320))
+        musicPopover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        musicPopover.contentViewController = nil
     }
 
     @objc private func menuSelectTheme(_ sender: NSMenuItem) {
@@ -193,7 +220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     try SMAppService.mainApp.register()
                 }
             } catch {
-                NSLog("NetSpeedLite: Launch at Login toggle failed: \(error.localizedDescription)")
+                NSLog("LyricsMeter: Launch at Login toggle failed: \(error.localizedDescription)")
             }
         }
     }

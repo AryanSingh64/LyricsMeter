@@ -21,6 +21,8 @@ final class PopoverViewController: NSViewController {
     var onSelectTheme: ((AppTheme) -> Void)?
     var onResetSession: (() -> Void)?
     var onQuit: (() -> Void)?
+    var onMusic: (() -> Void)?
+    private lazy var musicButton = NSButton(title: "Music", target: self, action: #selector(handleMusic))
 
     private let cardView = PopoverCardView()
     private let dotView = NSView()
@@ -51,6 +53,7 @@ final class PopoverViewController: NSViewController {
     }
 
     private func setupUI() {
+        musicButton.bezelStyle = .inline
         dotView.wantsLayer = true
         dotView.layer?.cornerRadius = 3.5
 
@@ -97,7 +100,7 @@ final class PopoverViewController: NSViewController {
             dotView, interfaceLabel, unitButton, dividerView,
             downTitleLabel, downSpeedLabel, downSubLabel,
             upTitleLabel, upSpeedLabel, upSubLabel,
-            sparklineView, themePopup, resetButton, quitButton
+            sparklineView, themePopup, musicButton, resetButton, quitButton
         ]
         views.forEach {
             $0.translatesAutoresizingMaskIntoConstraints = false
@@ -156,6 +159,8 @@ final class PopoverViewController: NSViewController {
             quitButton.centerYAnchor.constraint(equalTo: themePopup.centerYAnchor),
 
             resetButton.trailingAnchor.constraint(equalTo: quitButton.leadingAnchor, constant: -6),
+            musicButton.trailingAnchor.constraint(equalTo: resetButton.leadingAnchor, constant: -6),
+            musicButton.centerYAnchor.constraint(equalTo: themePopup.centerYAnchor),
             resetButton.centerYAnchor.constraint(equalTo: themePopup.centerYAnchor)
         ])
     }
@@ -209,6 +214,7 @@ final class PopoverViewController: NSViewController {
     @objc private func handleUnitTap() { onToggleUnit?() }
     @objc private func handleResetTap() { onResetSession?() }
     @objc private func handleQuitTap() { onQuit?() }
+    @objc private func handleMusic() { onMusic?() }
 
     @objc private func handleThemeChange() {
         guard let title = themePopup.selectedItem?.title,

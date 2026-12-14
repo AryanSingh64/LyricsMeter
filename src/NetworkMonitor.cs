@@ -3,17 +3,15 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.Net.NetworkInformation;
 
-namespace NetSpeedLite
+namespace LyricsMeter
 {
-    public class NetworkSpeedSample
+    public struct NetworkSpeedSample
     {
         public double DownloadBytesPerSec { get; set; }
         public double UploadBytesPerSec { get; set; }
-        public string DownloadFormatted { get; set; }
-        public string UploadFormatted { get; set; }
     }
 
-    public class NetworkMonitor
+    public class NetworkMonitor : IDisposable
     {
         private readonly List<NetworkInterface> _cachedInterfaces = new List<NetworkInterface>();
         private long _lastInBytes = 0;
@@ -26,18 +24,24 @@ namespace NetSpeedLite
         public long SessionUploadBytes { get; private set; }
         public double PeakDownloadBytesPerSec { get; private set; }
         public double PeakUploadBytesPerSec { get; private set; }
-        public string ActiveAdapterName { get; private set; }
 
         public NetworkMonitor()
         {
-            ActiveAdapterName = "No Active Adapter";
             RefreshInterfaces();
             try
             {
-                NetworkChange.NetworkAddressChanged += (s, e) => RefreshInterfaces();
-                NetworkChange.NetworkAvailabilityChanged += (s, e) => RefreshInterfaces();
+                NetworkChange.NetworkAddressChanged += OnNetworkChanged;
+                NetworkChange.NetworkAvailabilityChanged += OnNetworkChanged;
             }
             catch {}
+        }
+
+        private void OnNetworkChanged(object sender, EventArgs e) { RefreshInterfaces(); }
+
+        public void Dispose()
+        {
+            NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
+            NetworkChange.NetworkAvailabilityChanged -= OnNetworkChanged;
         }
 
         public void ResetSessionStats()
@@ -52,8 +56,8 @@ namespace NetSpeedLite
         {
             lock (_cachedInterfaces)
             {
+                var previous = _cachedInterfaces.ConvertAll(network => network.Id);
                 _cachedInterfaces.Clear();
-                string primaryName = null;
                 try
                 {
                     NetworkInterface[] all = NetworkInterface.GetAllNetworkInterfaces();
@@ -64,16 +68,12 @@ namespace NetSpeedLite
                             ni.NetworkInterfaceType != NetworkInterfaceType.Tunnel)
                         {
                             _cachedInterfaces.Add(ni);
-                            if (primaryName == null)
-                            {
-                                primaryName = ni.Name + " · " + ni.Description;
-                            }
                         }
                     }
                 }
                 catch {}
-                ActiveAdapterName = primaryName ?? "No Active Adapter";
-                _isFirstSample = true; // Calibrate next sample to prevent false spike on adapter change
+                if (previous.Count != _cachedInterfaces.Count || _cachedInterfaces.Exists(network => !previous.Contains(network.Id)))
+                    _isFirstSample = true;
             }
         }
 
@@ -113,25 +113,13 @@ namespace NetSpeedLite
                 _lastTimestamp = currentTimestamp;
                 _isFirstSample = false;
 
-                return new NetworkSpeedSample
-                {
-                    DownloadBytesPerSec = 0,
-                    UploadBytesPerSec = 0,
-                    DownloadFormatted = "0.0 KB/s",
-                    UploadFormatted = "0.0 KB/s"
-                };
+                return new NetworkSpeedSample();
             }
 
             double elapsedSeconds = (double)(currentTimestamp - _lastTimestamp) / Stopwatch.Frequency;
             if (elapsedSeconds <= 0.05)
             {
-                return new NetworkSpeedSample
-                {
-                    DownloadBytesPerSec = 0,
-                    UploadBytesPerSec = 0,
-                    DownloadFormatted = "0.0 KB/s",
-                    UploadFormatted = "0.0 KB/s"
-                };
+                return new NetworkSpeedSample();
             }
 
             long deltaIn = currentIn >= _lastInBytes ? (currentIn - _lastInBytes) : 0;
@@ -152,9 +140,7 @@ namespace NetSpeedLite
             return new NetworkSpeedSample
             {
                 DownloadBytesPerSec = inBps,
-                UploadBytesPerSec = outBps,
-                DownloadFormatted = FormatSpeed(inBps),
-                UploadFormatted = FormatSpeed(outBps)
+                UploadBytesPerSec = outBps
             };
         }
 
@@ -189,11 +175,6 @@ namespace NetSpeedLite
             {
                 return string.Format("{0:0.00} GB/s", bytesPerSec / (1024.0 * 1024.0 * 1024.0));
             }
-        }
-
-        public static string FormatSpeed(double bytesPerSec)
-        {
-            return FormatSpeed(bytesPerSec, false);
         }
 
         public static string FormatBytes(long bytes)

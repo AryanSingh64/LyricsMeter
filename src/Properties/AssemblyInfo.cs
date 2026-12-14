@@ -1,11 +1,11 @@
 using System.Reflection;
 using System.Runtime.InteropServices;
 
-[assembly: AssemblyTitle("NetSpeedLite")]
-[assembly: AssemblyDescription("Ultra-featherlight real-time network speed monitor for Windows 11")]
+[assembly: AssemblyTitle("LyricsMeter")]
+[assembly: AssemblyDescription("Taskbar lyrics and network speeds for Windows")]
 [assembly: AssemblyConfiguration("")]
 [assembly: AssemblyCompany("Open Source Community")]
-[assembly: AssemblyProduct("NetSpeedLite")]
+[assembly: AssemblyProduct("LyricsMeter")]
 [assembly: AssemblyCopyright("Copyright (c) 2026. MIT License.")]
 [assembly: AssemblyTrademark("")]
 [assembly: AssemblyCulture("")]
@@ -13,5 +13,7 @@ using System.Runtime.InteropServices;
 [assembly: ComVisible(false)]
 [assembly: Guid("82e2105d-2bfa-4c6e-821b-68d0bb1a91d2")]
 
-[assembly: AssemblyVersion("1.2.0.0")]
-[assembly: AssemblyFileVersion("1.2.0.0")]
+[assembly: AssemblyVersion("0.1.0.0")]
+[assembly: AssemblyFileVersion("0.1.0.0")]
+
+[assembly: AssemblyInformationalVersion("0.1")]

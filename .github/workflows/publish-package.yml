@@ -1,10 +1,6 @@
 name: Publish GitHub Package
 
 on:
-  push:
-    branches: [ main ]
-    tags:
-      - 'v*'
   workflow_dispatch:
 
 jobs:
@@ -30,21 +26,21 @@ jobs:
       - name: Pack NuGet Package
         shell: powershell
         run: |
-          nuget pack nuget\NetSpeedLite.nuspec -OutputDirectory bin
+          nuget pack nuget\LyricsMeter.nuspec -OutputDirectory bin
 
       - name: Upload NuGet Package Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: NetSpeedLite-NuGetPackage
+          name: LyricsMeter-NuGetPackage
           path: bin/*.nupkg
           if-no-files-found: error
 
       - name: Configure GitHub Packages Source
         shell: powershell
         run: |
-          nuget sources Add -Name "GitHubPackages" -Source "https://nuget.pkg.github.com/git-ysf/index.json" -UserName "git-ysf" -Password "${{ secrets.GITHUB_TOKEN }}"
+          nuget sources Add -Name "GitHubPackages" -Source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" -UserName "${{ github.actor }}" -Password "${{ secrets.GITHUB_TOKEN }}"
 
       - name: Push to GitHub Packages
         shell: powershell
         run: |
-          nuget push bin\NetSpeedLite.*.nupkg -Source "GitHubPackages" -ApiKey "${{ secrets.GITHUB_TOKEN }}" -SkipDuplicate
+          nuget push bin\LyricsMeter.*.nupkg -Source "GitHubPackages" -ApiKey "${{ secrets.GITHUB_TOKEN }}" -SkipDuplicate

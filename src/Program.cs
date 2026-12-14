@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
-namespace NetSpeedLite
+namespace LyricsMeter
 {
     static class Program
     {
@@ -28,10 +28,13 @@ namespace NetSpeedLite
             }
             catch {}
 
+            // Keep both the legacy and current mutexes so neither NetSpeedLite nor another LyricsMeter runs a second widget.
+            bool createdLegacy;
             bool createdNew;
-            using (Mutex mutex = new Mutex(true, "NetSpeedLite_SingleInstance_Mutex_Global", out createdNew))
+            using (Mutex legacyMutex = new Mutex(true, "NetSpeedLite_SingleInstance_Mutex_Global", out createdLegacy))
+            using (Mutex mutex = new Mutex(true, "LyricsMeter_SingleInstance_Mutex_Global", out createdNew))
             {
-                if (!createdNew)
+                if (!createdLegacy || !createdNew)
                 {
                     return; // Already running
                 }

@@ -2,37 +2,38 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
-namespace NetSpeedLite
+namespace LyricsMeter
 {
     public class DarkMenuRenderer : ToolStripProfessionalRenderer
     {
-        private static readonly Color BgColor = Color.FromArgb(22, 25, 34);
-        private static readonly Color BorderColor = Color.FromArgb(51, 65, 85);
-        private static readonly Color HoverBgColor = Color.FromArgb(42, 49, 66);
-        private static readonly Color TextNormal = Color.FromArgb(241, 245, 249);
-        private static readonly Color TextDisabled = Color.FromArgb(148, 163, 184);
-        private static readonly Color AccentCyan = Color.FromArgb(56, 189, 248);
+        private ThemePalette _theme;
+        private readonly DarkColorTable _table;
 
-        public DarkMenuRenderer() : base(new DarkColorTable())
+        internal DarkMenuRenderer(ThemePalette theme) : base(new DarkColorTable(theme))
         {
-            this.RoundedEdges = true;
+            _theme = theme;
+            _table = (DarkColorTable)ColorTable;
+            RoundedEdges = false;
+        }
+
+        internal void SetTheme(ThemePalette theme)
+        {
+            if (theme == null) return;
+            _theme = theme;
+            _table.SetTheme(theme);
         }
 
         protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e)
         {
-            Graphics g = e.Graphics;
-            g.SmoothingMode = SmoothingMode.AntiAlias;
-            Rectangle rect = new Rectangle(0, 0, e.ToolStrip.Width, e.ToolStrip.Height);
-            using (SolidBrush bg = new SolidBrush(BgColor))
-            {
-                g.FillRectangle(bg, rect);
-            }
+            e.Graphics.Clear(_theme.MenuBack);
         }
+
+        protected override void OnRenderImageMargin(ToolStripRenderEventArgs e) { }
 
         protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
         {
             Rectangle rect = new Rectangle(0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
-            using (Pen borderPen = new Pen(BorderColor, 1f))
+            using (Pen borderPen = new Pen(_theme.MenuBorder, 1f))
             {
                 e.Graphics.DrawRectangle(borderPen, rect);
             }
@@ -40,13 +41,15 @@ namespace NetSpeedLite
 
         protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
         {
+            using (var background = new SolidBrush(_theme.MenuBack))
+                e.Graphics.FillRectangle(background, new Rectangle(Point.Empty, e.Item.Size));
             if (e.Item.Selected && e.Item.Enabled)
             {
                 Graphics g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 Rectangle rect = new Rectangle(4, 2, e.Item.Width - 8, e.Item.Height - 4);
-                using (GraphicsPath path = CreateRoundedRect(rect, 5))
-                using (SolidBrush brush = new SolidBrush(HoverBgColor))
+                using (GraphicsPath path = LiquidGlass.RoundedRect(rect, 5))
+                using (SolidBrush brush = new SolidBrush(_theme.MenuHover))
                 {
                     g.FillPath(brush, path);
                 }
@@ -55,8 +58,10 @@ namespace NetSpeedLite
 
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
         {
-            e.TextColor = e.Item.Enabled ? TextNormal : TextDisabled;
-            base.OnRenderItemText(e);
+            // WinForms substitutes system gray when it draws disabled items.
+            // Status rows carry information even when they have no click action.
+            Color ink = e.Item.Enabled ? _theme.MenuInk : _theme.MenuMuted;
+            TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, e.TextRectangle, ink, e.TextFormat);
         }
 
         protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
@@ -68,7 +73,7 @@ namespace NetSpeedLite
             int cx = r.Left + r.Width / 2;
             int cy = r.Top + r.Height / 2;
 
-            using (Pen checkPen = new Pen(AccentCyan, 1.8f))
+            using (Pen checkPen = new Pen(_theme.MenuInk, 1.8f))
             {
                 checkPen.StartCap = LineCap.Round;
                 checkPen.EndCap = LineCap.Round;
@@ -86,7 +91,7 @@ namespace NetSpeedLite
         protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e)
         {
             int y = e.Item.Height / 2;
-            using (Pen sepPen = new Pen(Color.FromArgb(45, 55, 72), 1f))
+            using (Pen sepPen = new Pen(_theme.Divider, 1f))
             {
                 e.Graphics.DrawLine(sepPen, 8, y, e.Item.Width - 8, y);
             }
@@ -94,35 +99,36 @@ namespace NetSpeedLite
 
         protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e)
         {
-            e.ArrowColor = AccentCyan;
+            e.ArrowColor = _theme.MenuInk;
             base.OnRenderArrow(e);
         }
 
-        private static GraphicsPath CreateRoundedRect(Rectangle bounds, int radius)
-        {
-            int d = radius * 2;
-            GraphicsPath path = new GraphicsPath();
-            path.AddArc(bounds.X, bounds.Y, d, d, 180, 90);
-            path.AddArc(bounds.Right - d, bounds.Y, d, d, 270, 90);
-            path.AddArc(bounds.Right - d, bounds.Bottom - d, d, d, 0, 90);
-            path.AddArc(bounds.X, bounds.Bottom - d, d, d, 90, 90);
-            path.CloseFigure();
-            return path;
-        }
     }
 
-    public class DarkColorTable : ProfessionalColorTable
+    internal sealed class DarkColorTable : ProfessionalColorTable
     {
-        public override Color ToolStripDropDownBackground { get { return Color.FromArgb(22, 25, 34); } }
-        public override Color ImageMarginGradientBegin { get { return Color.FromArgb(22, 25, 34); } }
-        public override Color ImageMarginGradientMiddle { get { return Color.FromArgb(22, 25, 34); } }
-        public override Color ImageMarginGradientEnd { get { return Color.FromArgb(22, 25, 34); } }
-        public override Color MenuBorder { get { return Color.FromArgb(51, 65, 85); } }
+        private ThemePalette _theme;
+
+        internal DarkColorTable(ThemePalette theme)
+        {
+            _theme = theme;
+        }
+
+        internal void SetTheme(ThemePalette theme)
+        {
+            if (theme != null) _theme = theme;
+        }
+
+        public override Color ToolStripDropDownBackground { get { return _theme.MenuBack; } }
+        public override Color ImageMarginGradientBegin { get { return _theme.MenuBack; } }
+        public override Color ImageMarginGradientMiddle { get { return _theme.MenuBack; } }
+        public override Color ImageMarginGradientEnd { get { return _theme.MenuBack; } }
+        public override Color MenuBorder { get { return _theme.MenuBorder; } }
         public override Color MenuItemBorder { get { return Color.Transparent; } }
-        public override Color MenuItemSelected { get { return Color.FromArgb(42, 49, 66); } }
-        public override Color MenuItemSelectedGradientBegin { get { return Color.FromArgb(42, 49, 66); } }
-        public override Color MenuItemSelectedGradientEnd { get { return Color.FromArgb(42, 49, 66); } }
-        public override Color SeparatorDark { get { return Color.FromArgb(45, 55, 72); } }
+        public override Color MenuItemSelected { get { return _theme.MenuHover; } }
+        public override Color MenuItemSelectedGradientBegin { get { return _theme.MenuHover; } }
+        public override Color MenuItemSelectedGradientEnd { get { return _theme.MenuHover; } }
+        public override Color SeparatorDark { get { return _theme.Divider; } }
         public override Color SeparatorLight { get { return Color.Transparent; } }
         public override Color CheckBackground { get { return Color.Transparent; } }
         public override Color CheckSelectedBackground { get { return Color.Transparent; } }

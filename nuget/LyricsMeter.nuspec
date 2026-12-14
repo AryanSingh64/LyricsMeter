@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2012/06/nuspec.xsd">
+  <metadata>
+    <id>LyricsMeter</id>
+    <version>0.1.0</version>
+    <title>LyricsMeter</title>
+    <authors>LyricsMeter contributors</authors>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <license type="expression">MIT</license>
+    <readme>README.md</readme>
+    <description>Windows taskbar lyrics, media controls and network speeds.</description>
+    <releaseNotes>Independent speedmeter and lyric displays, optional always-on-top mode and artwork-sized media popups.</releaseNotes>
+    <tags>network-monitor taskbar speed-meter bandwidth windows11 windows10 featherlight portable</tags>
+  </metadata>
+  <files>
+    <file src="..\bin\LyricsMeter-x64.exe" target="tools\LyricsMeter-x64.exe" />
+    <file src="..\bin\LyricsMeter-x86.exe" target="tools\LyricsMeter-x86.exe" />
+    <file src="..\bin\LyricsMeter-AnyCpu.exe" target="tools\LyricsMeter-AnyCpu.exe" />
+    <file src="..\bin\LyricsMeter.exe" target="tools\LyricsMeter.exe" />
+    <file src="..\resources\app.ico" target="tools\app.ico" />
+    <file src="..\README.md" target="README.md" />
+    <file src="..\LICENSE" target="LICENSE" />
+  </files>
+</package>

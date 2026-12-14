@@ -25,9 +25,9 @@ final class NetworkMonitor {
     private var timebaseInfo = mach_timebase_info_data_t()
 
     init() {
-        mach_timebase_info(&timebaseInfo)
         downloadHistory = Array(repeating: 0, count: historyCapacity)
         uploadHistory = Array(repeating: 0, count: historyCapacity)
+        mach_timebase_info(&timebaseInfo)
     }
 
     func resetSessionStats() {

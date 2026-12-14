@@ -5,8 +5,8 @@ PREFIX  ?= /usr/local
 BINDIR  := $(DESTDIR)$(PREFIX)/bin
 APPDIR  := $(DESTDIR)$(PREFIX)/share/applications
 
-TARGET  := netspeedlite
-SRC     := netspeedlite.c
+TARGET  := lyricsmeter
+SRC     := lyricsmeter.c
 
 .PHONY: all debug install uninstall clean size
 
@@ -21,12 +21,14 @@ debug:
 install: $(TARGET)
 	install -d "$(BINDIR)"
 	install -m 0755 $(TARGET) "$(BINDIR)/$(TARGET)"
+	install -m 0755 lyricsmeter-media "$(BINDIR)/lyricsmeter-media"
 	install -d "$(APPDIR)"
-	install -m 0644 netspeedlite.desktop "$(APPDIR)/netspeedlite.desktop"
+	install -m 0644 lyricsmeter.desktop "$(APPDIR)/lyricsmeter.desktop"
 
 uninstall:
 	rm -f "$(BINDIR)/$(TARGET)"
-	rm -f "$(APPDIR)/netspeedlite.desktop"
+	rm -f "$(BINDIR)/lyricsmeter-media"
+	rm -f "$(APPDIR)/lyricsmeter.desktop"
 
 size: $(TARGET)
 	ls -lh $(TARGET) && size $(TARGET)

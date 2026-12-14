@@ -1,6 +1,6 @@
 ---
 name: Bug Report
-about: Create a report to help us improve NetSpeedLite
+about: Create a report to help us improve LyricsMeter
 title: '[BUG] '
 labels: bug
 assignees: ''
