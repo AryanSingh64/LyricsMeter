@@ -11,6 +11,19 @@ Synced lyrics, playback controls and live network speeds, right on your taskbar.
 - **Keep music close.** Click the lyrics for artwork and playback controls. Drag or pin the player.
 - **Make it yours.** Choose lyrics, speeds or both. Adjust fonts, themes, spacing and position.
 
+<p align="center">
+  <img src="resources/screenshots/windows-desktop.png" width="960" alt="LyricsMeter on Windows with the music player pinned at the top right and lyrics along the taskbar">
+</p>
+
+<details>
+<summary>A closer look at the player and taskbar</summary>
+
+<p align="center">
+  <img src="resources/screenshots/player-and-taskbar.png" width="420" alt="LyricsMeter artwork player with playback controls, a lyric line and network speeds on the taskbar">
+</p>
+
+</details>
+
 ## Install
 
 Download **LyricsMeter-Setup.exe**, run it and choose your settings. Right-click the meter to change them later.
