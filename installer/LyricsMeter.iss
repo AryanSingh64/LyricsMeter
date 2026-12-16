@@ -1,9 +1,9 @@
 [Setup]
 AppId=LyricsMeter
 AppName=LyricsMeter
-AppVersion=0.1
-AppVerName=LyricsMeter v0.1
-VersionInfoVersion=0.1.0.0
+AppVersion=0.2
+AppVerName=LyricsMeter v0.2
+VersionInfoVersion=0.2.0.0
 PrivilegesRequired=lowest
 DefaultDirName={localappdata}\Programs\LyricsMeter
 DisableDirPage=no
@@ -120,7 +120,8 @@ begin
   DisplayPage.Values[1] := Saved('ShowTaskbarText', 1, 0, 1) = 1;
   DisplayPage.Values[2] := Saved('AlwaysOnTop', 0, 0, 1) = 1;
   DisplayPage.Values[3] := Saved('UseBits', 0, 0, 1) = 1;
-  DisplayPage.Values[4] := RegValueExists(HKCU, RunKey, 'LyricsMeter') or RegValueExists(HKCU, RunKey, 'NetSpeedLite');
+  DisplayPage.Values[4] := (not RegKeyExists(HKCU, Prefs) and not RegKeyExists(HKCU, Legacy)) or
+    RegValueExists(HKCU, RunKey, 'LyricsMeter') or RegValueExists(HKCU, RunKey, 'NetSpeedLite');
 
   PositionPage := CreateInputOptionPage(DisplayPage.ID, 'Taskbar position', 'Choose where LyricsMeter appears.', '', True, False);
   PositionPage.Add('Left edge of the taskbar');

@@ -102,7 +102,7 @@ namespace LyricsMeter
         static LyricsLookup()
         {
             System.Net.ServicePointManager.SecurityProtocol |= System.Net.SecurityProtocolType.Tls12;
-            Client.DefaultRequestHeaders.UserAgent.ParseAdd("LyricsMeter/0.1");
+            Client.DefaultRequestHeaders.UserAgent.ParseAdd("LyricsMeter/0.2");
         }
 
         internal static string PreferredSource = "";
@@ -114,21 +114,40 @@ namespace LyricsMeter
 
         internal static async Task<Lyrics> FindAsync(PlayingMedia song, CancellationToken token)
         {
+            return await FindAsync(song, token, PreferredSource);
+        }
+
+        internal static string DisplaySongTitle(PlayingMedia song)
+        {
+            string title = PrimaryTitle(song, LeadArtist(song));
+            return string.IsNullOrWhiteSpace(title) ? song.Title : title;
+        }
+
+        internal static async Task<Lyrics> FindAsync(PlayingMedia song, CancellationToken token, string selectedSource)
+        {
+            if (song == null || !song.HasSong) return null;
             string leadArtist = LeadArtist(song);
             string[] titles = TitleCandidates(song, leadArtist);
             string[] artists = ArtistCandidates(song, leadArtist);
             string songTitle = PrimaryTitle(song, leadArtist);
 
-            // An explicitly chosen source is tried first; the automatic pipeline still
-            // runs as a fallback so a failing provider never leaves the widget empty.
-            string preferred = PreferredSource ?? "";
+            // Browser metadata may describe any video. Never reuse loose cached
+            // matches or title-only fallbacks without a verified track identity.
+            if (song.IsBrowser && string.IsNullOrEmpty(selectedSource))
+            {
+                if (string.IsNullOrWhiteSpace(leadArtist) || string.IsNullOrWhiteSpace(songTitle)) return null;
+                return await FindLrclibAsync(song, new[] { songTitle }, new[] { leadArtist }, leadArtist, token);
+            }
+
+            // Manual source selection is exclusive. Only Auto may fall back.
+            string preferred = selectedSource ?? "";
             if (preferred.Length > 0)
             {
                 Lyrics chosen = null;
                 try { chosen = await FindFromAsync(preferred, song, songTitle, leadArtist, token); }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception) { }
-                if (chosen != null) return chosen;
+                return chosen;
             }
             else
             {
@@ -227,6 +246,14 @@ namespace LyricsMeter
 
         private static async Task<Lyrics> FindFromAsync(string source, PlayingMedia song, string title, string lead, CancellationToken token)
         {
+            if (song.IsBrowser)
+            {
+                if (string.IsNullOrWhiteSpace(lead)) return null;
+                // Keep uploader names and alternative title fragments out of manual searches.
+                song = new PlayingMedia { Source = song.Source, Title = title, Artist = lead, Duration = song.Duration };
+                if (source == "LRCLIB") return await FindLrclibAsync(song, new[] { title }, new[] { lead }, lead, token);
+                if (source == "Musixmatch") return null; // This legacy option has no verified recording metadata.
+            }
             switch (source)
             {
                 case "LRCLIB": return await FindLrclibAsync(song, TitleCandidates(song, lead),
@@ -266,7 +293,7 @@ namespace LyricsMeter
             }
             Record[] found = matches.ToArray();
             var ranked = Rank(found, titles, song, leadArtist, true).Take(3).ToArray();
-            if (ranked.Length == 0)
+            if (ranked.Length == 0 && !song.IsBrowser)
                 ranked = Rank(found, titles, song, leadArtist, false).Take(3).ToArray();
 
             Lyrics plain = null;
@@ -274,6 +301,8 @@ namespace LyricsMeter
             {
                 var record = await ReadAsync<Record>("https://lrclib.net/api/get/" + hit.id, token);
                 if (record == null) continue;
+                if (song.IsBrowser && (!Same(CleanTitle(record.trackName), titles[0]) ||
+                    !ArtistMatches(record.artistName, leadArtist, leadArtist))) continue;
                 // Keep timed lyrics even when the listed duration differs: videos and
                 // remasters routinely run 30-60s longer than the album track, and an
                 // offset lyric is far more useful than a frozen unsynced block.
@@ -369,7 +398,9 @@ namespace LyricsMeter
                     if (Similar(clean, title)) titleScore = 1;
                 }
                 if (titleScore == 0) continue;
+                if (song.IsBrowser && titleScore != 3) continue;
                 bool artistOk = ArtistMatches(record.artistName, song.Artist, lead);
+                if (song.IsBrowser) artistOk = ArtistMatches(record.artistName, lead, lead);
                 if (requireArtist && !artistOk) continue;
                 double diff = (song.Duration > 0 && record.duration > 0)
                     ? Math.Abs(song.Duration - record.duration) : double.MaxValue;
@@ -730,7 +761,7 @@ namespace LyricsMeter
             string lead = credits.Length > 0 ? credits[0].Trim() : "";
             string left, right;
             if (SplitTitle(CleanTitle(song.Title), out left, out right) && !Same(right, lead)
-                && !IsGenericArtist(left) && (IsGenericArtist(lead) || Same(left, lead) ||
+                && !IsGenericArtist(left) && (song.IsBrowser || IsGenericArtist(lead) || Same(left, lead) ||
                     Regex.IsMatch(song.Title, @"(?i)\b(?:official|video|lyrics?|audio|visuali[sz]er|youtube)\b")))
             {
                 lead = Credits(left).FirstOrDefault() ?? left;

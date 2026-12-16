@@ -2,6 +2,7 @@ using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using System.Text.RegularExpressions;
 using Windows.Foundation;
 using Windows.Media.Control;
 
@@ -16,20 +17,50 @@ namespace LyricsMeter
         internal double Duration;
         internal double? Position;
 
+        internal bool IsBrowser
+        {
+            get { return Regex.IsMatch(Source ?? "", "chrome|msedge|edge|firefox|brave|opera|vivaldi|browser|youtube|instagram|tiktok", RegexOptions.IgnoreCase); }
+        }
+
+        internal string AppName
+        {
+            get
+            {
+                string source = Source ?? "Media";
+                string[] ids = { "instagram", "tiktok", "youtubemusic", "youtube", "spotify", "applemusic", "itunes", "chrome", "msedge", "firefox", "brave", "opera", "vivaldi" };
+                string[] names = { "Instagram", "TikTok", "YouTube Music", "YouTube", "Spotify", "Apple Music", "Apple Music", "Chrome", "Edge", "Firefox", "Brave", "Opera", "Vivaldi" };
+                for (int i = 0; i < ids.Length; i++)
+                    if (source.IndexOf(ids[i], StringComparison.OrdinalIgnoreCase) >= 0) return names[i];
+                return source;
+            }
+        }
+
+        internal string DisplayTitle { get { return HasSong ? LyricsLookup.DisplaySongTitle(this) : AppName; } }
+
         internal string Description
         {
-            get { return string.IsNullOrWhiteSpace(Title) ? Source :
+            get { return !HasSong ? AppName :
                 string.IsNullOrWhiteSpace(Artist) ? Title : Artist + " \u2014 " + Title; }
         }
 
         internal bool HasSong
         {
-            get { return !string.IsNullOrWhiteSpace(Title); }
+            get
+            {
+                if (string.IsNullOrWhiteSpace(Title)) return false;
+                if (!IsBrowser) return true;
+                string context = (Source ?? "") + " " + Title + " " + Artist;
+                if (Regex.IsMatch(context, @"instagram|tiktok|#shorts|\b(reels?|tutorial|podcast|interview|reaction|review|gameplay|vlog|how to|news)\b", RegexOptions.IgnoreCase)) return false;
+                bool credits = Regex.IsMatch(Title, @"\S\s+[-–—]\s+\S");
+                bool music = Regex.IsMatch(Title, @"\b(official (music video|video|audio)|lyric video|lyrics|visuali[sz]er)\b", RegexOptions.IgnoreCase);
+                bool musicService = Regex.IsMatch(Source ?? "", "youtube.?music", RegexOptions.IgnoreCase);
+                return credits || (!string.IsNullOrWhiteSpace(Artist) && (music || musicService || !string.IsNullOrWhiteSpace(Album)));
+            }
         }
 
         internal string SongKey
         {
-            get { return HasSong ? Artist + "\n" + Title + "\n" + Album + "\n" + Math.Round(Duration) : null; }
+            get { return HasSong ? Source + "\n" + Artist + "\n" + Title + "\n" + Album + "\n" + Math.Round(Duration) : null; }
         }
     }
 
@@ -38,7 +69,6 @@ namespace LyricsMeter
         private GlobalSystemMediaTransportControlsSessionManager _manager;
 
         private GlobalSystemMediaTransportControlsSession _observed;
-        private string _observedSource;
         private PlayingMedia _metadata;
         private DateTime _nextMetadata;
         private double _lastTimelineDuration = -1;
@@ -59,17 +89,12 @@ namespace LyricsMeter
                 if (_disposed || _observed == session) return false;
                 if (_observed != null) { try { _observed.MediaPropertiesChanged -= OnMetadataChanged; } catch (Exception) { } }
                 _observed = session;
-                string source = null;
                 if (session != null)
                 {
-                    try { source = session.SourceAppUserModelId; } catch (Exception) { }
                     try { session.MediaPropertiesChanged += OnMetadataChanged; } catch (Exception) { }
                 }
-                if (!string.Equals(_observedSource, source, StringComparison.OrdinalIgnoreCase))
-                {
-                    _observedSource = source;
-                    _metadata = null;
-                }
+                _metadata = null;
+                _lastTimelineDuration = -1;
                 return true;
             }
         }
@@ -156,6 +181,7 @@ namespace LyricsMeter
                     bool durationChanged = _lastTimelineDuration >= 0 && Math.Abs(media.Duration - _lastTimelineDuration) > 1.5;
                     _lastTimelineDuration = media.Duration;
                     bool changed = Interlocked.Exchange(ref _metadataChanged, 0) != 0;
+                    if (sessionSwitched || durationChanged || changed) _metadata = null;
                     if (_metadata == null || sessionSwitched || durationChanged || changed || DateTime.UtcNow >= _nextMetadata)
                     {
                         try
@@ -166,7 +192,7 @@ namespace LyricsMeter
                             media.Album = item.AlbumTitle;
                             media.Artwork = item.Thumbnail;
                             media.ArtworkRevision = ++_artworkRevision;
-                            if (string.IsNullOrWhiteSpace(media.Artist) && !string.IsNullOrEmpty(media.Title))
+                            if (!media.IsBrowser && string.IsNullOrWhiteSpace(media.Artist) && !string.IsNullOrEmpty(media.Title))
                             {
                                 int split = media.Title.IndexOf(" - ", StringComparison.Ordinal);
                                 if (split > 0 && split + 3 < media.Title.Length)
@@ -175,8 +201,7 @@ namespace LyricsMeter
                                     media.Title = media.Title.Substring(split + 3).Trim();
                                 }
                             }
-                            if (!string.IsNullOrWhiteSpace(media.Title) || _metadata == null)
-                                _metadata = media;
+                            _metadata = media;
                             _nextMetadata = DateTime.UtcNow.AddSeconds(media.HasSong ? 3 : 1);
                         }
                         catch (Exception) { }

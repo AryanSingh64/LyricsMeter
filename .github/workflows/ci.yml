@@ -26,9 +26,21 @@ jobs:
         shell: powershell
         run: .\tests\run-cover-refresh.ps1
 
+      - name: Verify synced lyric scrolling
+        shell: powershell
+        run: .\tests\run-synced-scroll.ps1
+
+      - name: Verify browser media recognition
+        shell: powershell
+        run: .\tests\run-media-recognition.ps1
+
       - name: Install Inno Setup
         shell: powershell
         run: choco install innosetup --yes --no-progress
+
+      - name: Verify transcription requests
+        shell: powershell
+        run: .\tests\run-transcription.ps1
 
       - name: Build Windows setup wizard
         shell: powershell

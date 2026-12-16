@@ -1,3 +1,12 @@
+# LyricsMeter v0.2
+
+- Lyrics switch with the song. If the selected source has no lyrics, the song title appears.
+- Scroll synced lyrics and they keep moving from your chosen line.
+- YouTube music titles match more reliably. Ordinary videos show the app name.
+- The network popup now matches the player, and album covers refresh when tracks change.
+- Windows sign-in startup handles a late taskbar and missing startup entries.
+- AI transcription (Beta) can use your own compatible API endpoint, model and key. Start it from the taskbar menu to send Windows playback audio to your provider.
+
 # LyricsMeter v0.1
 
 First Windows release.

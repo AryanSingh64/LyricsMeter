@@ -76,8 +76,8 @@ namespace LyricsMeter
             _valueFont = new Font("Segoe UI Semibold", 10.5f, FontStyle.Regular, GraphicsUnit.Point);
             _subFont = new Font("Segoe UI", 7.5f, FontStyle.Regular, GraphicsUnit.Point);
 
-            this.Width = (int)Math.Ceiling(282.0f * _dpiScale);
-            this.Height = (int)Math.Ceiling(108.0f * _dpiScale);
+            this.Width = (int)Math.Ceiling(292.0f * _dpiScale);
+            this.Height = (int)Math.Ceiling(176.0f * _dpiScale);
 
             if (_gfx != null) { _gfx.Dispose(); _gfx = null; }
             if (_backBuffer != null) { _backBuffer.Dispose(); _backBuffer = null; }
@@ -126,25 +126,27 @@ namespace LyricsMeter
             int h = _backBuffer.Height;
             float s = _dpiScale;
 
-            g.Clear(_theme.MenuBack);
+            g.Clear(Color.Black);
 
-            // Liquid glass telemetry card.
+            // Match the player's black card, quiet border and themed accents.
             RectangleF cardRect = new RectangleF(0.5f, 0.5f, w - 1.0f, h - 1.0f);
             float radius = 11.0f * s;
-            LiquidGlass.DrawCard(g, cardRect, radius, _theme);
+            using (var outline = LiquidGlass.RoundedRect(cardRect, radius))
+            using (var rim = new Pen(Color.FromArgb(65, 255, 255, 255)))
+                g.DrawPath(rim, outline);
 
             float pad = 13.0f * s;
-            Color primaryTxt = _theme.Ink;
-            Color mutedTxt = _theme.Muted;
+            Color primaryTxt = Color.White;
+            Color mutedTxt = Color.FromArgb(175, 180, 188);
             Color downAccent = _theme.Down;
             Color upAccent = _theme.Up;
 
             // Two-column metrics: Download (left) | Upload (right)
             float col1X = pad;
             float col2X = w * 0.52f;
-            float rowLabelY = 11.0f * s;
-            float rowValY = 23.0f * s;
-            float rowSubY = 42.0f * s;
+            float rowLabelY = 105.0f * s;
+            float rowValY = 119.0f * s;
+            float rowSubY = 142.0f * s;
 
             using (SolidBrush downBrush = new SolidBrush(downAccent))
             using (SolidBrush upBrush = new SolidBrush(upAccent))
@@ -168,12 +170,12 @@ namespace LyricsMeter
                 g.DrawString(upSub, _subFont, subBrush, new RectangleF(col2X, rowSubY, w - col2X - pad, 14f * s), _ellipsisFormat);
             }
 
-            // Bottom sparkline box
+            // Graph above the black stats footer, like artwork above player controls.
             float gx = pad;
-            float gy = 62.0f * s;
+            float gy = 14.0f * s;
             float gw = w - pad * 2.0f;
-            float gh = h - gy - 12.0f * s;
-            DrawFlyoutSparkline(g, gx, gy, gw, gh, _theme.Light, downAccent, upAccent, downHistory, upHistory, historyHead);
+            float gh = 76.0f * s;
+            DrawFlyoutSparkline(g, gx, gy, gw, gh, false, downAccent, upAccent, downHistory, upHistory, historyHead);
 
             Invalidate();
         }

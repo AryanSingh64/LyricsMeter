@@ -18,6 +18,7 @@ namespace LyricsMeter
         private int _popupGap, _artHeight;
         private bool _hasTimeline;
         private int _manualRow = -1;
+        private double _manualOffset;
         internal event Action ResetLyricsRequested;
         private Bitmap _cardSurface, _previousGlyph;
         private readonly System.Diagnostics.Stopwatch _glyphClock = new System.Diagnostics.Stopwatch();
@@ -587,9 +588,10 @@ namespace LyricsMeter
             return Visible && _lyricLine.IsHandleCreated && target == _lyricLine.Handle;
         }
 
-        internal void SetManualRow(int row)
+        internal void SetManualRow(int row, double offset = 0)
         {
             _manualRow = row;
+            _manualOffset = offset;
             UpdateLyricLine();
         }
 
@@ -600,16 +602,26 @@ namespace LyricsMeter
             UpdateLyricLine();
         }
 
+        private string _transcriptionText;
+        internal void SetTranscription(string text)
+        {
+            _transcriptionText = text;
+            UpdateLyricLine();
+        }
+
         private void UpdateLyricLine()
         {
             string text = "";
             if (_lyrics != null && _lyrics.Rows != null && _lyrics.Rows.Length > 0)
             {
-                int index = _manualRow >= 0 ? _manualRow : _lyrics.Lines.Count > 0
+                int index = _manualRow >= 0
+                    ? (_lyrics.Lines.Count > 0 ? _lyrics.IndexAt(_seconds + _manualOffset) : _manualRow)
+                    : _lyrics.Lines.Count > 0
                     ? _lyrics.IndexAt(_seconds)
                     : (_length > 0 ? (int)(_seconds / _length * _lyrics.Rows.Length) : 0);
                 if (index >= 0 && index < _lyrics.Rows.Length) text = _lyrics.Rows[index] ?? "";
             }
+            if (!string.IsNullOrEmpty(_transcriptionText)) text = _transcriptionText;
             if (text == _lyricLine.Text) return;
             _lyricLine.Text = text;
         }
@@ -635,8 +647,8 @@ namespace LyricsMeter
         internal void SetMedia(PlayingMedia media)
         {
             _media = media;
-            _title.Text = media.Title ?? media.Source ?? "Music";
-            _artist.Text = media.Artist;
+            _title.Text = media.HasSong ? media.Title : media.AppName;
+            _artist.Text = media.HasSong ? media.Artist : "";
             string key = media.Source + "\n" + media.Title + "\n" + media.Artist + "\n" + media.Album;
             bool trackChanged = key != _artKey;
             bool updated = media.ArtworkRevision != _artRevision || !ReferenceEquals(media.Artwork, _artReference);
@@ -690,6 +702,11 @@ namespace LyricsMeter
                             Screen.FromPoint(_anchor).WorkingArea.Height / (double)image.Height));
                         var artwork = new Bitmap(image, Math.Max(1, (int)Math.Round(image.Width * scale)),
                             Math.Max(1, (int)Math.Round(image.Height * scale)));
+                        if (IsDisposed || _artVersion != version)
+                        {
+                            artwork.Dispose();
+                            return;
+                        }
                         if (_artwork != null) _artwork.Dispose();
                         _artwork = artwork;
                         _artDigest = digest;

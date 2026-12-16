@@ -35,6 +35,8 @@ $srcFiles = @(
     (Join-Path $PSScriptRoot "src\Theme.cs"),
     (Join-Path $PSScriptRoot "src\LiquidGlass.cs"),
     (Join-Path $PSScriptRoot "src\AudioPlayback.cs"),
+    (Join-Path $PSScriptRoot "src\LiveTranscription.cs"),
+    (Join-Path $PSScriptRoot "src\TranscriptionMenu.cs"),
     (Join-Path $PSScriptRoot "src\MediaMonitor.cs"),
     (Join-Path $PSScriptRoot "src\Lyrics.cs"),
     (Join-Path $PSScriptRoot "src\UserProfile.cs"),

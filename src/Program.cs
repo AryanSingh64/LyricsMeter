@@ -10,6 +10,9 @@ namespace LyricsMeter
         [DllImport("user32.dll")]
         private static extern bool SetProcessDPIAware();
 
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr FindWindow(string className, string title);
+
         [DllImport("user32.dll")]
         private static extern IntPtr OpenDesktop(string lpszDesktop, uint dwFlags, bool fInherit, uint dwDesiredAccess);
 
@@ -55,6 +58,9 @@ namespace LyricsMeter
 
                     try
                     {
+                        // Explorer may still be building the taskbar at sign-in.
+                        for (int i = 0; i < 120 && FindWindow("Shell_TrayWnd", null) == IntPtr.Zero; i++)
+                            Thread.Sleep(250);
                         Application.EnableVisualStyles();
                         Application.SetCompatibleTextRenderingDefault(false);
                         Application.Run(new MainForm());

@@ -28,7 +28,7 @@ Synced lyrics, playback controls and live network speeds, right on your taskbar.
 
 Download **LyricsMeter-Setup.exe**, run it and choose your settings. Right-click the meter to change them later.
 
-Prefer a portable copy? Download **LyricsMeter-v0.1.zip** from [the release](https://github.com/AryanSingh64/LyricsMeter/releases/latest), extract it and run **LyricsMeter.exe** on x64 Windows.
+Prefer a portable copy? Download **LyricsMeter-v0.2.zip** from [the release](https://github.com/AryanSingh64/LyricsMeter/releases/latest), extract it and run **LyricsMeter.exe** on x64 Windows.
 
 Lyrics availability depends on the song and provider. Playback controls depend on what the playing app exposes to Windows.
 

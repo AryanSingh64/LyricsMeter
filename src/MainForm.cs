@@ -11,7 +11,7 @@ using Microsoft.Win32;
 
 namespace LyricsMeter
 {
-    public class MainForm : Form
+    public partial class MainForm : Form
     {
         private readonly TaskbarSurface _display = new TaskbarSurface();
         private Size _widgetSize;
@@ -23,6 +23,7 @@ namespace LyricsMeter
         private const float HorizontalPadding = 12f;
         private readonly Timer _pauseGrace = new Timer { Interval = 10000 };
         private PlayingMedia _pendingMedia;
+        private int _lyricsRevision;
         private Rectangle WidgetBounds { get { return _display.RectangleToScreen(_display.ClientRectangle); } }
         private Rectangle PopupAnchor
         {
@@ -38,7 +39,7 @@ namespace LyricsMeter
         private const string RUN_KEY = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string PREF_KEY = @"Software\LyricsMeter";
         private const string APP_NAME = "LyricsMeter";
-        private const string DISPLAY_NAME = APP_NAME + " v0.1";
+        private const string DISPLAY_NAME = APP_NAME + " v0.2";
         // The taskbar widget does not take focus, so menu deactivation alone can miss outside clicks.
         private delegate IntPtr MouseHook(int code, IntPtr message, IntPtr data);
         [DllImport("user32.dll", SetLastError = true)]
@@ -125,6 +126,7 @@ namespace LyricsMeter
         private int _customWidth = 190;
         private bool _autoWidth = true;
         private int _manualRow = -1;
+        private double _manualOffset;
         private int _wheelDelta;
         private readonly Timer _marqueeTimer = new Timer { Interval = 45 };
         private readonly Stopwatch _marqueeTime = new Stopwatch();
@@ -141,8 +143,11 @@ namespace LyricsMeter
 
         private int CurrentLyricIndex()
         {
-            if (_manualRow >= 0) return _manualRow;
             if (_lyrics == null || _nowPlaying == null || _lyrics.Rows == null || _lyrics.Rows.Length == 0) return -1;
+            if (_manualRow >= 0)
+                return _lyrics.Lines.Count > 0
+                    ? _lyrics.IndexAt(_nowPlaying.Position.GetValueOrDefault() + _manualOffset)
+                    : _manualRow;
             if (_lyrics.Lines.Count > 0) return _lyrics.IndexAt(_nowPlaying.Position);
             // Plain lyrics have no timestamps: spread the rows across the track so
             // the widget still advances instead of freezing on the first line.
@@ -156,9 +161,10 @@ namespace LyricsMeter
         private string CurrentLyricLine()
         {
             if (_nowPlaying == null) return null;
+            if (!string.IsNullOrEmpty(_transcriptionLine)) return _transcriptionLine;
             int index = CurrentLyricIndex();
             if (index < 0 || _lyrics == null || index >= _lyrics.Rows.Length)
-                return _nowPlaying.Title ?? _nowPlaying.Source ?? "Music";
+                return _nowPlaying.DisplayTitle;
             return _lyrics.Rows[index];
         }
 
@@ -381,7 +387,8 @@ namespace LyricsMeter
                     else
                     {
                         _musicPopup.SetLyrics(_lyrics);
-                        _musicPopup.SetManualRow(_manualRow);
+                        _musicPopup.SetTranscription(_transcriptionLine);
+                        _musicPopup.SetManualRow(_manualRow, _manualOffset);
                         _musicPopup.Open(this, _nowPlaying, _display.PointToScreen(new Point((int)LyricLeft, 0)), PopupAnchor, PopupGapPixels);
                     }
                 }
@@ -1198,6 +1205,7 @@ namespace LyricsMeter
             };
             _contextMenu.Items.Add(_lyricsItem);
             _contextMenu.Items.Add(_sourceMenu);
+            BuildTranscriptionMenu();
             BuildLayoutMenu();
             _contextMenu.Items.Add(_bitsItem);
             _contextMenu.Items.Add(themeMenu);
@@ -1217,6 +1225,8 @@ namespace LyricsMeter
         private void SelectLyricsSource(int index)
         {
             if (index < 0 || index >= LyricsLookup.SourceNames.Length) return;
+            StopTranscription();
+            ++_lyricsRevision;
             _lyricsSource = index;
             LyricsLookup.PreferredSource = index == 0 ? "" : LyricsLookup.SourceNames[index];
             SavePreferences();
@@ -1308,7 +1318,7 @@ namespace LyricsMeter
             // A paused session can disappear from the playing list or be replaced by
             // a source-only audio reading. Keep the last position and lyrics together.
             if (_nowPlaying != null && !string.IsNullOrWhiteSpace(_nowPlaying.Title)
-                && (media == null || string.IsNullOrWhiteSpace(media.Title)))
+                && (media == null || (string.IsNullOrWhiteSpace(media.Title) && media.AppName == _nowPlaying.AppName)))
             {
                 _pendingMedia = media;
                 if (!_pauseGrace.Enabled) _pauseGrace.Start();
@@ -1331,6 +1341,7 @@ namespace LyricsMeter
         {
             _manualRow = -1;
             _wheelDelta = 0;
+            _manualOffset = 0;
             if (_musicPopup != null) _musicPopup.SetManualRow(-1);
             RefreshLayout();
         }
@@ -1341,9 +1352,13 @@ namespace LyricsMeter
             int steps = _wheelDelta / 120;
             _wheelDelta %= 120;
             if (steps == 0) return;
-            int row = _manualRow >= 0 ? _manualRow : Math.Max(0, CurrentLyricIndex());
+            int row = Math.Max(0, CurrentLyricIndex());
             _manualRow = Math.Max(0, Math.Min(_lyrics.Rows.Length - 1, row - steps));
-            if (_musicPopup != null) _musicPopup.SetManualRow(_manualRow);
+            // Start the selected line now, preserving the LRC intervals after it.
+            // Using playback position also preserves the adjustment across pauses and seeks.
+            _manualOffset = _lyrics.Lines.Count > 0
+                ? _lyrics.Lines.Keys[_manualRow] - _nowPlaying.Position.GetValueOrDefault() : 0;
+            if (_musicPopup != null) _musicPopup.SetManualRow(_manualRow, _manualOffset);
             RefreshLayout();
         }
 
@@ -1424,7 +1439,8 @@ namespace LyricsMeter
         private static bool SameSong(PlayingMedia a, PlayingMedia b)
         {
             if (a == null || b == null) return a == b;
-            if (!a.HasSong || !b.HasSong) return a.HasSong == b.HasSong && a.SongKey == b.SongKey;
+            if (!a.HasSong || !b.HasSong) return a.HasSong == b.HasSong && a.Source == b.Source && a.Title == b.Title;
+            if (a.Source != b.Source) return false;
             return string.Equals(a.Artist, b.Artist, StringComparison.Ordinal)
                 && string.Equals(a.Title, b.Title, StringComparison.Ordinal)
                 && string.Equals(a.Album, b.Album, StringComparison.Ordinal)
@@ -1444,6 +1460,8 @@ namespace LyricsMeter
             }
             if (!sameSong)
             {
+                StopTranscription();
+                ++_lyricsRevision;
                 if (_lyricRequest != null) _lyricRequest.Cancel();
                 _lyricRequest = null;
                 if (_lyricsWindow != null) _lyricsWindow.Close();
@@ -1451,6 +1469,7 @@ namespace LyricsMeter
                 _lyrics = null;
                 if (_musicPopup != null) _musicPopup.SetLyrics(null);
                 _manualRow = -1;
+                _manualOffset = 0;
                 _wheelDelta = 0;
                 _displayedLine = null;
             }
@@ -1471,22 +1490,25 @@ namespace LyricsMeter
 
         private async void LoadLyrics(PlayingMedia media, string key)
         {
+            int revision = ++_lyricsRevision;
+            string source = LyricsLookup.PreferredSource;
             using (var request = new System.Threading.CancellationTokenSource())
             {
                 _lyricRequest = request;
                 UpdateLyricsMenu();
                 Lyrics found = null;
-                try { found = await Task.Run(() => LyricsLookup.FindAsync(media, request.Token)); }
+                try { found = await Task.Run(() => LyricsLookup.FindAsync(media, request.Token, source)); }
                 catch (OperationCanceledException) { return; }
                 catch (Exception) { } // Keep the widget available if a provider returns unexpected data.
                 finally { if (_lyricRequest == request) _lyricRequest = null; }
-                if (request.IsCancellationRequested || IsDisposed || Disposing) return;
+                if (request.IsCancellationRequested || IsDisposed || Disposing ||
+                    revision != _lyricsRevision || !SameSong(media, _nowPlaying)) return;
                 _cachedSong = key;
                 _cachedLyrics = _lyrics = found;
                 if (_musicPopup != null) _musicPopup.SetLyrics(_lyrics);
                 _retryLyricsAt = DateTime.UtcNow.AddSeconds(_lyrics != null ? 300 : 20);
                 UpdateLyricsMenu();
-                if (_lyrics != null) RefreshLayout();
+                RefreshLayout();
             }
         }
 
@@ -1688,7 +1710,10 @@ namespace LyricsMeter
             {
                 using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RUN_KEY, false))
                 {
-                    if (key != null) return key.GetValue(APP_NAME) != null;
+                    if (key == null) return false;
+                    var command = key.GetValue(APP_NAME) as string;
+                    if (string.IsNullOrWhiteSpace(command)) return false;
+                    return System.IO.File.Exists(Environment.ExpandEnvironmentVariables(command.Trim().Trim('"')));
                 }
             }
             catch {}
@@ -1699,7 +1724,7 @@ namespace LyricsMeter
         {
             try
             {
-                using (RegistryKey key = Registry.CurrentUser.OpenSubKey(RUN_KEY, true))
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(RUN_KEY))
                 {
                     if (key != null)
                     {
@@ -1722,6 +1747,7 @@ namespace LyricsMeter
         {
             if (disposing)
             {
+                StopTranscription();
                 try { SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged; } catch {}
                 _trayAccess.Dispose();
                 _display.Dispose();
