@@ -39,7 +39,7 @@ namespace LyricsMeter
         private const string RUN_KEY = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string PREF_KEY = @"Software\LyricsMeter";
         private const string APP_NAME = "LyricsMeter";
-        private const string DISPLAY_NAME = APP_NAME + " v0.2";
+        private const string DISPLAY_NAME = APP_NAME + " v0.3";
         // The taskbar widget does not take focus, so menu deactivation alone can miss outside clicks.
         private delegate IntPtr MouseHook(int code, IntPtr message, IntPtr data);
         [DllImport("user32.dll", SetLastError = true)]
@@ -58,7 +58,7 @@ namespace LyricsMeter
         private void UpdateOutsideClickHook(object sender, EventArgs e)
         {
             bool needed = !Disposing && (_hoverItem == TaskbarItem.Lyrics || _contextMenu.Visible || (_flyout != null && _flyout.Visible)
-                || (_musicPopup != null && _musicPopup.Visible));
+                || (_musicPopup != null && _musicPopup.Visible) || (_settingsPopup != null && _settingsPopup.Visible));
             if (needed && _hook == IntPtr.Zero)
             {
                 _outsideClick = WatchMouseDown;
@@ -104,9 +104,20 @@ namespace LyricsMeter
                         BeginInvoke((MethodInvoker)_musicPopup.Hide);
                     if (_flyout != null && _flyout.Visible && !_flyout.Bounds.Contains(point))
                         BeginInvoke((MethodInvoker)_flyout.Hide);
+                    if (_settingsPopup != null && _settingsPopup.Visible && !_settingsPopup.Bounds.Contains(point) && !_settingsPopup.OwnsOpenPopup(point))
+                        BeginInvoke((MethodInvoker)_settingsPopup.Hide);
                 }
             }
             return CallNextHookEx(IntPtr.Zero, code, message, data);
+        }
+
+        private static bool IsComboPopupPoint(Point point)
+        {
+            IntPtr hit = WindowFromPoint(point);
+            if (hit == IntPtr.Zero) return false;
+            var sb = new System.Text.StringBuilder(32);
+            if (GetClassName(hit, sb, sb.Capacity) <= 0) return false;
+            return sb.ToString() == "ComboLBox";
         }
 
         private static bool ContainsMenuPoint(ToolStripDropDown menu, Point point)
@@ -161,7 +172,6 @@ namespace LyricsMeter
         private string CurrentLyricLine()
         {
             if (_nowPlaying == null) return null;
-            if (!string.IsNullOrEmpty(_transcriptionLine)) return _transcriptionLine;
             int index = CurrentLyricIndex();
             if (index < 0 || _lyrics == null || index >= _lyrics.Rows.Length)
                 return _nowPlaying.DisplayTitle;
@@ -247,11 +257,13 @@ namespace LyricsMeter
         private readonly MediaMonitor _mediaMonitor = new MediaMonitor();
         private readonly ToolStripMenuItem _nowPlayingItem = new ToolStripMenuItem { Enabled = false, Visible = false };
         private bool _checkingMedia;
+        private int _settingsRefreshQueued;
+        private bool _renderingTaskbar;
         private PlayingMedia _nowPlaying;
         private readonly ToolStripMenuItem _lyricsItem = new ToolStripMenuItem { Visible = false };
         private readonly StringFormat _lyricFormat = new StringFormat {
             FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter,
-            LineAlignment = StringAlignment.Center };
+            Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Center };
         private System.Threading.CancellationTokenSource _lyricRequest;
         private Lyrics _lyrics;
         private string _cachedSong;
@@ -273,7 +285,7 @@ namespace LyricsMeter
         private int _transition;
         private Bitmap _pixelLine;
         private static readonly string[] TransitionNames = { "Instant", "Fade", "Slide", "Spring", "Pop", "Curtain", "Shimmer", "Shift", "Pixel", "Glow reveal" };
-        private int _themeIndex = 10; // 0: Ocean, 1: Cyber Neon, 2: Amber Dusk, 3: Monochrome
+        private int _themeIndex = 0;
         private int _lyricsSource;
         private bool _isLightTaskbar = false;
 
@@ -290,7 +302,7 @@ namespace LyricsMeter
 
         private static Font DefaultWidgetFont()
         {
-            return new Font("Segoe UI Semibold", 8.25f, FontStyle.Regular, GraphicsUnit.Point);
+            return ThemePalette.MakePointFont(8.25f, false);
         }
         private float _dpiScale = 1.0f;
         private float _lineHeight = 15f;
@@ -360,7 +372,15 @@ namespace LyricsMeter
             };
             _display.MouseWheel += ScrollLyrics;
             _display.MouseClick += (s, e) => {
+                if (e.Button == MouseButtons.Right)
+                {
+                    if (_musicPopup != null && !_musicPopup.Pinned) _musicPopup.Hide();
+                    if (_flyout != null) _flyout.Hide();
+                    ToggleSettingsPopup();
+                    return;
+                }
                 if (e.Button != MouseButtons.Left) return;
+                if(_availableUpdate!=null&&e.X>=_widgetSize.Width-12*_dpiScale&&e.Y<=12*_dpiScale){ShowUpdateNotice(true);return;}
                 var item = HitTestItem(e.Location);
                 if (item == TaskbarItem.Speed)
                 {
@@ -387,7 +407,6 @@ namespace LyricsMeter
                     else
                     {
                         _musicPopup.SetLyrics(_lyrics);
-                        _musicPopup.SetTranscription(_transcriptionLine);
                         _musicPopup.SetManualRow(_manualRow, _manualOffset);
                         _musicPopup.Open(this, _nowPlaying, _display.PointToScreen(new Point((int)LyricLeft, 0)), PopupAnchor, PopupGapPixels);
                     }
@@ -404,15 +423,17 @@ namespace LyricsMeter
             _display.Cursor = Cursors.Hand;
             _display.Icon = Icon;
             _display.CloseRequested += (s, e) => { _timer.Stop(); Application.Exit(); };
+            if(!IsHandleCreated)CreateHandle();
             SystemEvents.UserPreferenceChanged += OnUserPreferenceChanged;
 
             UpdateDpiMetrics();
             BuildContextMenu();
-            _display.ContextMenuStrip = _contextMenu;
+            _display.ContextMenuStrip = null;
             _trayAccess.Text = DISPLAY_NAME;
             _trayAccess.Icon = Icon;
             _trayAccess.ContextMenuStrip = _contextMenu;
             _trayAccess.Visible = true;
+            _trayAccess.MouseClick += (s, e) => { if (e.Button == MouseButtons.Left) ToggleSettingsPopup(); };
 
             _display.MouseDoubleClick += (s, e) => { if (e.Button == MouseButtons.Left && HitTestItem(e.Location) == TaskbarItem.Speed) OpenTaskManager(); };
             _display.MouseClick += (s, e) => { if (e.Button == MouseButtons.Middle) ResetStats(); };
@@ -427,6 +448,7 @@ namespace LyricsMeter
 
             // Initial placement and first render
             PositionWidget(true);
+            InitializeUpdates();
         }
 
         private static Icon LoadAppIcon()
@@ -448,13 +470,15 @@ namespace LyricsMeter
 
         private void OnUserPreferenceChanged(object sender, UserPreferenceChangedEventArgs e)
         {
-            // SystemEvents raises this on its own thread; marshal before touching UI state.
-            if (IsHandleCreated && InvokeRequired)
-            {
-                try { BeginInvoke(new MethodInvoker(ApplySystemPreferences)); } catch (InvalidOperationException) { }
-                return;
-            }
-            ApplySystemPreferences();
+            // Always queue onto the stable hidden owner. InvokeRequired is false
+            // before a control has a handle and must never authorize background drawing.
+            if(IsDisposed||Disposing||!IsHandleCreated)return;
+            if(System.Threading.Interlocked.Exchange(ref _settingsRefreshQueued,1)!=0)return;
+            try { BeginInvoke((MethodInvoker)(()=> {
+                System.Threading.Interlocked.Exchange(ref _settingsRefreshQueued,0);
+                ApplySystemPreferences();
+            })); }
+            catch(InvalidOperationException){System.Threading.Interlocked.Exchange(ref _settingsRefreshQueued,0);}
         }
 
         private void ApplySystemPreferences()
@@ -506,8 +530,8 @@ namespace LyricsMeter
                 _lineHeight = _font.GetHeight(g);
 
                 float padX = HorizontalPadding * _dpiScale;
-                float arrowCol = 10.0f * _dpiScale;
-                float textWidth = Math.Max(maxSpeedTypo.Width + 3.0f * _dpiScale, 58.0f * _dpiScale);
+                float arrowCol = 8.5f * _dpiScale;
+                float textWidth = Math.Max(maxSpeedTypo.Width + 2.0f * _dpiScale, 48.0f * _dpiScale);
 
                 _textRightX = padX + arrowCol + textWidth;
                 float totalW = _textRightX + padX;
@@ -560,7 +584,7 @@ namespace LyricsMeter
                 _backBuffer = new Bitmap(w, h, w * 4, PixelFormat.Format32bppPArgb, pixels);
             }
             catch { ReleaseSurface(); throw; }
-            _display.Frame = _backBuffer;
+            _display.FrameDc = _surfaceDc;_display.FrameSize = _backBuffer.Size;
             _gfx = Graphics.FromImage(_backBuffer);
             _gfx.SmoothingMode = SmoothingMode.AntiAlias;
             _gfx.TextRenderingHint = TextRenderingHint.AntiAlias;
@@ -616,8 +640,128 @@ namespace LyricsMeter
             RenderFlyout();
             if (!_flyout.Visible)
             {
-                _flyout.Show(this);
+                if (_flyout.Owner != this) _flyout.Owner = this;
+                _flyout.Show();
             }
+        }
+
+        private SettingsPopup _settingsPopup;
+
+        private SettingsState BuildSettingsState()
+        {
+            string updateVer = _availableUpdate == null ? null : _availableUpdate.DisplayVersion;
+            bool hasSong = _nowPlaying != null && _nowPlaying.HasSong;
+            string lyricsAction = !hasSong ? "No song playing"
+                : (_lyrics != null ? "View lyrics (" + (_lyrics.Source ?? _lyrics.Provider) + ")" : "Retry lyrics");
+            return new SettingsState
+            {
+                ShowSpeed = _showSpeed,
+                ShowLyrics = _showTaskbarText,
+                AlwaysOnTop = _taskbar.AlwaysOnTop,
+                UseBits = _useBits,
+                AlignLeft = _taskbar.AlignLeft,
+                ThemeIndex = _themeIndex,
+                TransitionIndex = _transition,
+                TransitionNames = TransitionNames,
+                AutoWidth = _autoWidth,
+                CustomWidth = _customWidth,
+                SectionGap = _sectionGap,
+                PopupGap = _popupGap,
+                LyricsSource = _lyricsSource,
+                StartWithWindows = IsAutoStartEnabled(),
+                AutoUpdate = _updateState.Automatic,
+                VersionText = "v" + UpdateClient.Current.ToString(2),
+                UpdateVersion = updateVer,
+                HasSong = hasSong,
+                HasLyrics = _lyrics != null,
+                LyricsActionText = lyricsAction
+            };
+        }
+
+        private void SyncSettingsPopup()
+        {
+            if (_settingsPopup != null && !_settingsPopup.IsDisposed)
+                _settingsPopup.ApplyState(BuildSettingsState());
+        }
+
+        private void ToggleSettingsPopup()
+        {
+            if (_settingsPopup != null && _settingsPopup.Visible) { _settingsPopup.Hide(); return; }
+            if (_settingsPopup == null || _settingsPopup.IsDisposed)
+            {
+                _settingsPopup = new SettingsPopup(_appIcon);
+                _settingsPopup.VisibleChanged += UpdateOutsideClickHook;
+                _settingsPopup.ModeChanged = (showSpeed, showLyrics) =>
+                {
+                    _showSpeed = showSpeed;
+                    _showTaskbarText = showLyrics;
+                    if (!_showSpeed && _flyout != null) _flyout.Hide();
+                    if (_showTaskbarText) RefreshMedia();
+                    else
+                    {
+                        _pauseGrace.Stop();
+                        _pendingMedia = null;
+                        _animTimer.Stop();
+                        _marqueeTimer.Stop();
+                        _lyricAnimating = false;
+                        _lyricToLine = null;
+                        SetNowPlaying(null);
+                    }
+                    SavePreferences();
+                    RefreshLayout();
+                    SyncSettingsPopup();
+                };
+                _settingsPopup.AlwaysOnTopChanged = val => { _taskbar.AlwaysOnTop = val; SavePreferences(); RefreshLayout(); };
+                _settingsPopup.UseBitsChanged = val => { if (_useBits != val) ToggleBits(); SyncSettingsPopup(); };
+                _settingsPopup.AlignLeftChanged = val => { _taskbar.AlignLeft = val; SavePreferences(); RefreshLayout(); };
+                _settingsPopup.ThemeChanged = idx => { SelectTheme(idx); SyncSettingsPopup(); };
+                _settingsPopup.CustomizeThemeClicked = () => { EditCustomTheme(); SyncSettingsPopup(); };
+                _settingsPopup.TransitionChanged = mode =>
+                {
+                    ClearPixelLine();
+                    _transition = mode;
+                    _lyricAnimating = false;
+                    SavePreferences();
+                    RenderLayered();
+                };
+                _settingsPopup.WidthChanged = (auto, width) =>
+                {
+                    _autoWidth = auto;
+                    _customWidth = Math.Max(60, Math.Min(1600, width));
+                    SavePreferences();
+                    RefreshLayout();
+                };
+                _settingsPopup.SectionGapChanged = val => { _sectionGap = Math.Max(0, Math.Min(300, val)); SavePreferences(); RefreshLayout(); };
+                _settingsPopup.PopupGapChanged = val => { _popupGap = Math.Max(0, Math.Min(500, val)); SavePreferences(); RefreshLayout(); };
+                _settingsPopup.ChooseFontClicked = music => { ChooseFont(music); SyncSettingsPopup(); };
+                _settingsPopup.RestoreFontsClicked = () => { ApplyFont(true, DefaultWidgetFont()); ApplyFont(false, DefaultWidgetFont()); SavePreferences(); RefreshLayout(); };
+                _settingsPopup.SourceChanged = idx => { SelectLyricsSource(idx); SyncSettingsPopup(); };
+                _settingsPopup.LyricsActionClicked = () =>
+                {
+                    if (_lyrics != null) ShowLyrics();
+                    else if (_nowPlaying != null && _nowPlaying.HasSong && _lyricRequest == null) LoadLyrics(_nowPlaying, _nowPlaying.SongKey);
+                };
+                _settingsPopup.ResetStatsClicked = () => ResetStats();
+                _settingsPopup.OpenTaskManagerClicked = () => OpenTaskManager();
+                _settingsPopup.StartWithWindowsClicked = () => { ToggleStartWithWindows(); SyncSettingsPopup(); };
+                _settingsPopup.CheckUpdatesClicked = () => CheckUpdates(true);
+                _settingsPopup.AutoUpdateChanged = val =>
+                {
+                    _updateState.Automatic = val;
+                    _updateState.Save();
+                    if (val) { _updateChecks.Interval = 15000; _updateChecks.Start(); }
+                    else { _updateChecks.Stop(); _pendingNotice = false; }
+                };
+                _settingsPopup.UpdateBadgeClicked = () => ShowUpdateNotice(true);
+                _settingsPopup.ExitClicked = () => { _timer.Stop(); Application.Exit(); };
+            }
+            if (_contextMenu.Visible) _contextMenu.Close();
+            if (_flyout != null && _flyout.Visible) _flyout.Hide();
+            if (_musicPopup != null && _musicPopup.Visible && !_musicPopup.Pinned) _musicPopup.Hide();
+            if (_showTaskbarText && _nowPlaying == null) RefreshMedia();
+            _settingsPopup.ApplyState(BuildSettingsState());
+            Rectangle anchor = _display.IsHandleCreated ? PopupAnchor : Screen.PrimaryScreen.WorkingArea;
+            _settingsPopup.Open(this, anchor, PopupGapPixels);
         }
 
         private void RenderFlyout()
@@ -676,6 +820,14 @@ namespace LyricsMeter
 
         private void RenderLayered()
         {
+            if(_renderingTaskbar||IsDisposed||Disposing||!IsHandleCreated)return;
+            if(InvokeRequired){try{BeginInvoke((MethodInvoker)RenderLayered);}catch(InvalidOperationException){}return;}
+            _renderingTaskbar=true;
+            try { RenderTaskbarFrame(); }
+            finally{_renderingTaskbar=false;}
+        }
+        private void RenderTaskbarFrame()
+        {
             if (this.IsDisposed || !this.IsHandleCreated || !_display.IsHandleCreated) return;
             EnsureBackBuffer();
 
@@ -694,16 +846,15 @@ namespace LyricsMeter
                 {
                     Color neutral = _isLightTaskbar ? Color.Black : Color.White;
                     using (var shape = LiquidGlass.RoundedRect(bounds, 5 * _dpiScale))
-                    using (var fill = new SolidBrush(Color.FromArgb(19, neutral)))
-                    using (var edge = new Pen(Color.FromArgb(32, neutral)))
+                    using (var fill = new SolidBrush(Color.FromArgb(24, neutral)))
                     {
                         g.FillPath(fill, shape);
-                        g.DrawPath(edge, shape);
                     }
                 }
             }
             if (_showSpeed) DrawSpeeds(g, h, padX);
             RenderLyrics(g, w, h, padX, now);
+            DrawUpdateIndicator(g,w);
             CommitLayeredBitmap(_backBuffer);
         }
 
@@ -722,8 +873,9 @@ namespace LyricsMeter
             Color downAccent, upAccent;
             GetThemeColors(out downAccent, out upAccent);
 
-            Color upArrowColor = Color.FromArgb(upActive ? 250 : 155, upAccent);
-            Color downArrowColor = Color.FromArgb(downActive ? 250 : 155, downAccent);
+            Color taskbarSurface = _isLightTaskbar ? Color.FromArgb(243,243,246) : Color.FromArgb(28,28,32);
+            Color upArrowColor = ThemePalette.Readable(upAccent,taskbarSurface,4.5);
+            Color downArrowColor = ThemePalette.Readable(downAccent,taskbarSurface,4.5);
 
             Color upTextColor = GetSpeedTextColor(upActive, upHigh);
             Color downTextColor = GetSpeedTextColor(downActive, downHigh);
@@ -931,7 +1083,8 @@ namespace LyricsMeter
             int alpha = Math.Max(0, Math.Min(255, (int)(255 * EaseOutCubic(t))));
             var state = g.Save();
             g.SetClip(area, CombineMode.Intersect);
-            g.TranslateTransform(area.X, area.Y);
+            float centerOffset = 0f;
+            g.TranslateTransform(area.X + centerOffset, area.Y);
             if (_transition == 6)
             {
                 float band = Math.Max(12, width * .3f);
@@ -943,7 +1096,7 @@ namespace LyricsMeter
                     using (var baseInk = new SolidBrush(Color.FromArgb(alpha, ink))) g.DrawString(line, _musicFont, baseInk, 0, y);
                     g.SetClip(new RectangleF(center-band, 0, 2*band, area.Height), CombineMode.Intersect);
                     shine.InterpolationColors = new ColorBlend { Positions = new[] { 0f, .5f, 1f },
-                        Colors = new[] { Color.FromArgb(alpha, ink), _palette.Down, Color.FromArgb(alpha, ink) } };
+                        Colors = new[] { Color.FromArgb(alpha, ink), ThemePalette.Readable(_palette.Down,_isLightTaskbar?Color.FromArgb(243,243,246):Color.FromArgb(28,28,32),4.5), Color.FromArgb(alpha, ink) } };
                     g.DrawString(line, _musicFont, shine, 0, y);
                 }
             }
@@ -978,7 +1131,7 @@ namespace LyricsMeter
                 // Replace the coarse cells with full-resolution lettering from left to right.
                 g.Restore(state);
                 state = g.Save();
-                g.SetClip(new RectangleF(area.X, area.Y, reveal, area.Height), CombineMode.Intersect);
+                g.SetClip(new RectangleF(area.X+centerOffset, area.Y, reveal, area.Height), CombineMode.Intersect);
                 DrawLyricLine(g, line, ink, 255, 0, area);
             }
             else
@@ -1024,17 +1177,10 @@ namespace LyricsMeter
 
         private Color GetSpeedTextColor(bool active, bool high)
         {
-            ThemePalette palette = _palette;
-            Color ink = palette == null
-                ? (_isLightTaskbar ? Color.FromArgb(255, 15, 23, 42) : Color.FromArgb(255, 255, 255, 255))
-                : palette.Ink;
-            Color muted = palette == null
-                ? (_isLightTaskbar ? Color.FromArgb(255, 51, 65, 85) : Color.FromArgb(255, 203, 213, 225))
-                : palette.Muted;
-
-            if (high) return ink;
-            if (active) return Color.FromArgb(245, ink);
-            return Color.FromArgb(175, muted);
+            // Popup paper/ink colors cannot be reused on the transparent taskbar.
+            Color ink=_isLightTaskbar?Color.FromArgb(20,24,31):Color.FromArgb(250,251,253);
+            if(SystemInformation.HighContrast)ink=SystemColors.WindowText;
+            return Color.FromArgb(active||high?255:235,ink);
         }
 
         private void DrawVectorArrow(Graphics g, float cx, float cy, bool up, Color color)
@@ -1078,7 +1224,8 @@ namespace LyricsMeter
 
         private void ReleaseSurface()
         {
-            _display.Frame = null;
+            _display.FrameDc = IntPtr.Zero;
+            _display.FrameSize = Size.Empty;
             if (_gfx != null) { _gfx.Dispose(); _gfx = null; }
             if (_backBuffer != null) { _backBuffer.Dispose(); _backBuffer = null; }
             if (_oldSurface != IntPtr.Zero && _oldSurface != new IntPtr(-1)) SelectObject(_surfaceDc, _oldSurface);
@@ -1110,7 +1257,7 @@ namespace LyricsMeter
             };
 
             ToolStripMenuItem titleItem = new ToolStripMenuItem(DISPLAY_NAME) { Enabled = false };
-            titleItem.Font = new Font("Segoe UI", 9.0f, FontStyle.Bold);
+            titleItem.Font = ThemePalette.MakePointFont(9.0f, true);
 
             ToolStripMenuItem taskbarTextItem = new ToolStripMenuItem("Show lyrics during playback");
             taskbarTextItem.Checked = _showTaskbarText;
@@ -1135,21 +1282,7 @@ namespace LyricsMeter
             _bitsItem.Checked = _useBits;
 
             ToolStripMenuItem themeMenu = new ToolStripMenuItem("Theme");
-            string[] themeNames = new string[]
-            {
-                "Ocean",
-                "Cyber Neon",
-                "Amber Dusk",
-                "Monochrome",
-                "Aurora",
-                "Crimson",
-                "Lavender",
-                "Matrix",
-                "Nordic",
-                "Sunset",
-                "Windows (System)",
-                "Liquid Glass", "Glyph"
-            };
+            string[] themeNames = ThemePalette.Names;
             _themeItems = new ToolStripMenuItem[themeNames.Length];
             for (int i = 0; i < themeNames.Length; i++)
             {
@@ -1158,6 +1291,9 @@ namespace LyricsMeter
                 _themeItems[i].Checked = (_themeIndex == i);
                 themeMenu.DropDownItems.Add(_themeItems[i]);
             }
+
+            themeMenu.DropDownItems.Add(new ToolStripSeparator());
+            themeMenu.DropDownItems.Add("Customize...", null, (s, e) => EditCustomTheme());
 
             _sourceMenu = new ToolStripMenuItem("Lyrics source");
             for (int i = 0; i < LyricsLookup.SourceNames.Length; i++)
@@ -1205,10 +1341,10 @@ namespace LyricsMeter
             };
             _contextMenu.Items.Add(_lyricsItem);
             _contextMenu.Items.Add(_sourceMenu);
-            BuildTranscriptionMenu();
             BuildLayoutMenu();
             _contextMenu.Items.Add(_bitsItem);
             _contextMenu.Items.Add(themeMenu);
+            BuildUpdatesMenu();
             _contextMenu.Items.Add(new ToolStripSeparator());
             _contextMenu.Items.Add(resetItem);
             _contextMenu.Items.Add(taskMgrItem);
@@ -1225,7 +1361,6 @@ namespace LyricsMeter
         private void SelectLyricsSource(int index)
         {
             if (index < 0 || index >= LyricsLookup.SourceNames.Length) return;
-            StopTranscription();
             ++_lyricsRevision;
             _lyricsSource = index;
             LyricsLookup.PreferredSource = index == 0 ? "" : LyricsLookup.SourceNames[index];
@@ -1254,6 +1389,12 @@ namespace LyricsMeter
             _themeIndex = idx;
             ApplyThemeGlobally();
             SavePreferences();
+        }
+
+        private void EditCustomTheme()
+        {
+            using (var editor = new ThemeEditor(_isLightTaskbar))
+                if (editor.ShowDialog() == DialogResult.OK) SelectTheme(8);
         }
 
         /// <summary>
@@ -1460,7 +1601,6 @@ namespace LyricsMeter
             }
             if (!sameSong)
             {
-                StopTranscription();
                 ++_lyricsRevision;
                 if (_lyricRequest != null) _lyricRequest.Cancel();
                 _lyricRequest = null;
@@ -1486,6 +1626,7 @@ namespace LyricsMeter
             }
             if (resize) RefreshLayout();
             else if (_lyrics != null && CurrentLyricIndex() != _lastRenderedRow) RefreshLayout();
+            SyncSettingsPopup();
         }
 
         private async void LoadLyrics(PlayingMedia media, string key)
@@ -1496,6 +1637,7 @@ namespace LyricsMeter
             {
                 _lyricRequest = request;
                 UpdateLyricsMenu();
+                SyncSettingsPopup();
                 Lyrics found = null;
                 try { found = await Task.Run(() => LyricsLookup.FindAsync(media, request.Token, source)); }
                 catch (OperationCanceledException) { return; }
@@ -1508,16 +1650,20 @@ namespace LyricsMeter
                 if (_musicPopup != null) _musicPopup.SetLyrics(_lyrics);
                 _retryLyricsAt = DateTime.UtcNow.AddSeconds(_lyrics != null ? 300 : 20);
                 UpdateLyricsMenu();
+                SyncSettingsPopup();
                 RefreshLayout();
             }
         }
 
         private void UpdateLyricsMenu()
         {
-            if (_contextMenu.Visible) return;
-            _lyricsItem.Enabled = _lyricRequest == null;
-            _lyricsItem.Text = _lyricRequest != null ? "Finding lyrics..." : _lyrics == null ? "Lyrics unavailable - retry"
-                : "View lyrics (" + (_lyrics.Source ?? _lyrics.Provider) + ")";
+            if (!_contextMenu.Visible)
+            {
+                _lyricsItem.Enabled = _lyricRequest == null;
+                _lyricsItem.Text = _lyricRequest != null ? "Finding lyrics..." : _lyrics == null ? "Lyrics unavailable - retry"
+                    : "View lyrics (" + (_lyrics.Source ?? _lyrics.Provider) + ")";
+            }
+            SyncSettingsPopup();
         }
 
         private void ShowLyrics()
@@ -1534,7 +1680,8 @@ namespace LyricsMeter
             _lyricsWindow.Controls.Add(text);
             text.Select(0, 0);
             _lyricsWindow.FormClosed += (s, e) => _lyricsWindow = null;
-            _lyricsWindow.Show(this);
+            if (_lyricsWindow.Owner != this) _lyricsWindow.Owner = this;
+            _lyricsWindow.Show();
         }
 
         private void ApplyLyricsWindowTheme()
@@ -1632,12 +1779,9 @@ namespace LyricsMeter
 
                         object transition = key.GetValue("LyricTransition");
                         if (transition is int) _transition = Math.Max(0, Math.Min(TransitionNames.Length - 1, (int)transition));
-                        object theme = key.GetValue("Theme");
-                        if (theme is int)
-                        {
-                            int t = (int)theme;
-                            if (t >= 0 && t <= 12) _themeIndex = t;
-                        }
+                        object preset = key.GetValue("PopupPreset");
+                        if (preset is int && (int)preset >= 0 && (int)preset < ThemePalette.Names.Length) _themeIndex = (int)preset;
+                        else if (key.GetValue("Theme") is int) _themeIndex = ThemePalette.Migrate((int)key.GetValue("Theme"));
                         object source = key.GetValue("LyricsSource");
                         if (source is int)
                         {
@@ -1672,7 +1816,7 @@ namespace LyricsMeter
                         key.SetValue("ShowTaskbarText", _showTaskbarText ? 1 : 0, RegistryValueKind.DWord);
                         key.SetValue("UseBits", _useBits ? 1 : 0, RegistryValueKind.DWord);
                         key.SetValue("LyricTransition", _transition);
-                        key.SetValue("Theme", _themeIndex, RegistryValueKind.DWord);
+                        key.SetValue("PopupPreset", _themeIndex, RegistryValueKind.DWord);
                         key.SetValue("LyricsSource", _lyricsSource, RegistryValueKind.DWord);
                     }
                 }
@@ -1747,7 +1891,7 @@ namespace LyricsMeter
         {
             if (disposing)
             {
-                StopTranscription();
+                DisposeUpdates();
                 try { SystemEvents.UserPreferenceChanged -= OnUserPreferenceChanged; } catch {}
                 _trayAccess.Dispose();
                 _display.Dispose();
@@ -1756,6 +1900,7 @@ namespace LyricsMeter
                 _monitor.Dispose();
                 RemoveOutsideClickHook();
                 if (_musicPopup != null) _musicPopup.Dispose();
+                if (_settingsPopup != null) _settingsPopup.Dispose();
                 if (_timer != null) { _timer.Stop(); _timer.Dispose(); }
                 if (_flyout != null) { _flyout.Dispose(); _flyout = null; }
                 ReleaseSurface();

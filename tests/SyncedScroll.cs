@@ -1,4 +1,5 @@
 using System;
+using System.Drawing;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -58,6 +59,19 @@ class SyncedScroll
                 using (var form = new MainForm())
                 using (var popup = new MusicPopup())
                 {
+                    Set(form,"_palette",ThemePalette.For(3,false));Set(form,"_isLightTaskbar",false);
+                    Color darkInk=(Color)Call(form,"GetSpeedTextColor",true,false);
+                    Check(ThemePalette.Contrast(darkInk,Color.FromArgb(28,28,32))>=7,"light popup themes retain readable text on a dark taskbar");
+                    Set(form,"_palette",ThemePalette.For(2,false));Set(form,"_isLightTaskbar",true);
+                    Color lightInk=(Color)Call(form,"GetSpeedTextColor",true,false);
+                    Check(ThemePalette.Contrast(lightInk,Color.FromArgb(243,243,246))>=7,"dark popup themes retain readable text on a light taskbar");
+                    using(var textBitmap=new Bitmap(320,50))using(var graphics=Graphics.FromImage(textBitmap))
+                    {
+                        Call(form,"DrawLyricLine",graphics,"Left lyrics",Color.White,255,0f,new RectangleF(0,0,320,50),0f,1f);
+                        int left=320,right=0;
+                        for(int y=0;y<50;y++)for(int x=0;x<320;x++)if(textBitmap.GetPixel(x,y).A>40){left=Math.Min(left,x);right=Math.Max(right,x);}
+                        Check(right>left&&left<12,"taskbar lyric text is left aligned");
+                    }
                     Set(form, "_showSpeed", false);
                     Set(form, "_showTaskbarText", false);
                     var song = new PlayingMedia { Title = "Fixture", Artist = "Test", Duration = 100, Position = 12 };

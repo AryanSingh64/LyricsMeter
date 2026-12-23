@@ -34,9 +34,13 @@ $srcFiles = @(
     (Join-Path $PSScriptRoot "src\MainForm.cs"),
     (Join-Path $PSScriptRoot "src\Theme.cs"),
     (Join-Path $PSScriptRoot "src\LiquidGlass.cs"),
+    (Join-Path $PSScriptRoot "src\PopupSurface.cs"),
+    (Join-Path $PSScriptRoot "src\ThemeEditor.cs"),
+    (Join-Path $PSScriptRoot "src\SettingsPopup.cs"),
+    (Join-Path $PSScriptRoot "src\Updates.cs"),
+    (Join-Path $PSScriptRoot "src\UpdatesMenu.cs"),
+    (Join-Path $PSScriptRoot "src\UpdateNotice.cs"),
     (Join-Path $PSScriptRoot "src\AudioPlayback.cs"),
-    (Join-Path $PSScriptRoot "src\LiveTranscription.cs"),
-    (Join-Path $PSScriptRoot "src\TranscriptionMenu.cs"),
     (Join-Path $PSScriptRoot "src\MediaMonitor.cs"),
     (Join-Path $PSScriptRoot "src\Lyrics.cs"),
     (Join-Path $PSScriptRoot "src\UserProfile.cs"),
@@ -49,7 +53,7 @@ $srcFiles = @(
 )
 
 Write-Host "Compiling LyricsMeter..." -ForegroundColor Cyan
-& $csc $mediaReferences /target:winexe /optimize+ "/platform:$Platform" "/win32icon:$iconPath" "/resource:$iconPath,LyricsMeter.app.ico" "/out:$outExe" $srcFiles
+& $csc $mediaReferences /target:winexe /optimize+ "/platform:$Platform" "/win32icon:$iconPath" "/resource:$iconPath,LyricsMeter.app.ico" "/resource:$PSScriptRoot\resources\logo-48.png,LyricsMeter.logo-48.png" "/resource:$PSScriptRoot\resources\banner-appearance.png,LyricsMeter.banner-appearance.png" "/resource:$PSScriptRoot\resources\banner-source.png,LyricsMeter.banner-source.png" "/resource:$PSScriptRoot\resources\banner-settings.png,LyricsMeter.banner-settings.png" "/resource:$PSScriptRoot\resources\soft-knit.png,LyricsMeter.soft-knit.png" "/resource:$PSScriptRoot\resources\settings-bg.jpg,LyricsMeter.settings-bg.jpg" "/resource:$PSScriptRoot\resources\Poppins-SemiBold.ttf,LyricsMeter.Poppins-SemiBold.ttf" "/resource:$PSScriptRoot\resources\Poppins-Bold.ttf,LyricsMeter.Poppins-Bold.ttf" "/out:$outExe" $srcFiles
 
 if ($LASTEXITCODE -eq 0) {
     Write-Host "[SUCCESS] Compiled cleanly to $outExe" -ForegroundColor Green

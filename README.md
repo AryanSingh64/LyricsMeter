@@ -24,6 +24,10 @@ Synced lyrics, playback controls and live network speeds, right on your taskbar.
 
 </details>
 
+Default keeps the original artwork-first black player. Eight popup presets are available under **Theme**: Default, Liquid Glass, Glyph, Nordic, Aurora, Cyber, Sunset and Soft Knit. **Theme > Customize...** opens a native editor for layout, surface, typography, accents, spacing and visibility, with live player and network previews. Saved custom settings appear under **Theme > Custom**. Lyrics are centered without a box, text colors adapt for contrast, Sunset blends its cover into an artwork-colored surface, and Soft Knit includes the supplied fabric image.
+
+Liquid Glass uses a Windows compositor backdrop with a drawn optical rim and separate control surfaces. It follows the desktop behind the popup; no wallpaper image or screen capture is used. Windows transparency settings, high contrast and unsupported compositor effects select an opaque fallback.
+
 ## Install
 
 Download **LyricsMeter-Setup.exe**, run it and choose your settings. Right-click the meter to change them later.

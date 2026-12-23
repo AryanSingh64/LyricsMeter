@@ -9,7 +9,9 @@ namespace LyricsMeter
     internal sealed class TaskbarSurface : Form
     {
         private IntPtr _tray;
-        internal Bitmap Frame { get; set; }
+        internal IntPtr FrameDc { get; set; }
+        internal Size FrameSize { get; set; }
+        [DllImport("gdi32.dll")] private static extern bool BitBlt(IntPtr target,int x,int y,int width,int height,IntPtr source,int sx,int sy,uint operation);
         internal event EventHandler CloseRequested;
 
         public TaskbarSurface()
@@ -82,9 +84,9 @@ namespace LyricsMeter
                 if (CloseRequested != null) CloseRequested(this, EventArgs.Empty);
                 return;
             }
-            if ((m.Msg == 0x317 || m.Msg == 0x318) && m.WParam != IntPtr.Zero && Frame != null)
+            if ((m.Msg == 0x317 || m.Msg == 0x318) && m.WParam != IntPtr.Zero && FrameDc != IntPtr.Zero)
             {
-                using (var target = Graphics.FromHdc(m.WParam)) target.DrawImageUnscaled(Frame, 0, 0);
+                BitBlt(m.WParam,0,0,FrameSize.Width,FrameSize.Height,FrameDc,0,0,0x00CC0020);
                 return;
             }
             base.WndProc(ref m);

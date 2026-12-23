@@ -1,9 +1,9 @@
 [Setup]
 AppId=LyricsMeter
 AppName=LyricsMeter
-AppVersion=0.2
-AppVerName=LyricsMeter v0.2
-VersionInfoVersion=0.2.0.0
+AppVersion=0.3
+AppVerName=LyricsMeter v0.3
+VersionInfoVersion=0.3.0.0
 PrivilegesRequired=lowest
 DefaultDirName={localappdata}\Programs\LyricsMeter
 DisableDirPage=no
@@ -39,7 +39,7 @@ Root: HKCU; Subkey: "Software\LyricsMeter"; ValueType: dword; ValueName: "ShowTa
 Root: HKCU; Subkey: "Software\LyricsMeter"; ValueType: dword; ValueName: "AlwaysOnTop"; ValueData: "{code:OptionValue|2}"
 Root: HKCU; Subkey: "Software\LyricsMeter"; ValueType: dword; ValueName: "UseBits"; ValueData: "{code:OptionValue|3}"
 Root: HKCU; Subkey: "Software\LyricsMeter"; ValueType: dword; ValueName: "TaskbarLeft"; ValueData: "{code:LeftValue}"
-Root: HKCU; Subkey: "Software\LyricsMeter"; ValueType: dword; ValueName: "Theme"; ValueData: "{code:ThemeValue}"
+Root: HKCU; Subkey: "Software\LyricsMeter"; ValueType: dword; ValueName: "PopupPreset"; ValueData: "{code:ThemeValue}"
 Root: HKCU; Subkey: "Software\LyricsMeter"; ValueType: dword; ValueName: "LyricTransition"; ValueData: "{code:TransitionValue}"
 Root: HKCU; Subkey: "Software\LyricsMeter"; ValueType: dword; ValueName: "PopupGap"; ValueData: "{code:SizeValue|0}"
 Root: HKCU; Subkey: "Software\LyricsMeter"; ValueType: dword; ValueName: "SectionGap"; ValueData: "{code:SizeValue|1}"
@@ -68,6 +68,20 @@ begin
   Result := Default;
   if RegQueryDWordValue(HKCU, Prefs, Name, V) or RegQueryDWordValue(HKCU, Legacy, Name, V) then
     if (V >= Minimum) and (V <= Maximum) then Result := V;
+end;
+
+function MigratedTheme: Integer;
+begin
+  case Saved('Theme', 10, 0, 12) of
+    1, 7: Result := 5;
+    2, 5, 9: Result := 6;
+    3, 12: Result := 2;
+    4, 6: Result := 4;
+    8: Result := 3;
+    11: Result := 1;
+  else
+    Result := 0;
+  end;
 end;
 
 function WantsStartup: Boolean;
@@ -128,10 +142,10 @@ begin
   PositionPage.Add('Right, beside the notification area');
   PositionPage.SelectedValueIndex := 1 - Saved('TaskbarLeft', 1, 0, 1);
 
-  AppearancePage := CreateCustomPage(PositionPage.ID, 'Appearance', 'Choose colors and lyric animation.');
+  AppearancePage := CreateCustomPage(PositionPage.ID, 'Appearance', 'Choose a preset and lyric animation.');
   Theme := NewCombo('&Theme', 0);
-  Theme.Items.CommaText := 'Ocean,"Cyber Neon","Amber Dusk",Monochrome,Aurora,Crimson,Lavender,Matrix,Nordic,Sunset,"Windows (System)","Liquid Glass",Glyph';
-  Theme.ItemIndex := Saved('Theme', 10, 0, 12);
+  Theme.Items.CommaText := 'Default,"Liquid Glass",Glyph,Nordic,Aurora,Cyber,Sunset,"Soft Knit",Custom';
+  Theme.ItemIndex := Saved('PopupPreset', MigratedTheme, 0, 8);
   Transition := NewCombo('&Lyric transition', 63);
   Transition.Items.CommaText := 'Instant,Fade,Slide,Spring,Pop,Curtain,Shimmer,Shift,Pixel,"Glow reveal"';
   Transition.ItemIndex := Saved('LyricTransition', 0, 0, 9);

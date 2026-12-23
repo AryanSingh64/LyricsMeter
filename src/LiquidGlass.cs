@@ -7,9 +7,9 @@ using System.Runtime.InteropServices;
 namespace LyricsMeter
 {
     /// <summary>
-    /// Procedural liquid-glass renderer. Everything is drawn into the existing
-    /// layered back buffer with a handful of cached gradient brushes, so the
-    /// effect stays GPU-light, allocation-light and needs no extra window blur.
+    /// Procedural Apple-inspired Liquid Glass renderer. Layers a weighted deep
+    /// translucent body, a curved upper-left meniscus dome highlight, fine grain,
+    /// bottom refraction trough, and a prismatic specular bevel rim.
     /// </summary>
     internal static class LiquidGlass
     {
@@ -22,77 +22,153 @@ namespace LyricsMeter
         internal static void DrawCard(Graphics g, RectangleF bounds, float radius, ThemePalette theme)
         {
             if (bounds.Width < 2f || bounds.Height < 2f) return;
-            EnsureGrain();
+            DrawGlassBody(g, bounds, radius, theme.CardTop, theme.CardDeep, theme.Down, theme.Up,
+                theme.Light, theme.Material == PopupMaterial.Glass ? 1f : 0.45f, 1f);
+        }
 
-            Color top = theme.CardTop;
-            Color mid = theme.CardMid;
-            Color bottom = theme.CardBottom;
-            Color deep = theme.CardDeep;
+        /// <summary>
+        /// Draws a weighted, curved optical Liquid Glass capsule/panel used across
+        /// SettingsPopup controls, dropdowns, and glass cards.
+        /// </summary>
+        internal static void DrawGlassBody(Graphics g, RectangleF bounds, float radius,
+            Color topTint, Color bottomTint, Color accentLeft, Color accentRight,
+            bool light, float strength, float scale)
+        {
+            if (bounds.Width < 2f || bounds.Height < 2f) return;
+            EnsureGrain();
+            float s = Math.Max(1f, scale);
 
             using (GraphicsPath path = RoundedRect(bounds, radius))
             {
-                ColorBlend blend = new ColorBlend(4);
-                blend.Colors = new Color[] { top, mid, bottom, deep };
-                blend.Positions = new float[] { 0f, 0.42f, 0.8f, 1f };
+                // 1. Subtle deep base body with diagonal weight gradient
+                using (var body = new LinearGradientBrush(bounds, topTint, bottomTint, 125f))
+                    g.FillPath(body, path);
 
-                using (LinearGradientBrush fill = new LinearGradientBrush(bounds, top, deep, LinearGradientMode.Vertical))
-                {
-                    fill.InterpolationColors = blend;
-                    fill.WrapMode = WrapMode.TileFlipXY;
-                    g.FillPath(fill, path);
-                }
-
-                // Accent bloom bleeding in from the top-left gives the surface its "liquid" tint.
-                int glowAlpha = theme.Glow.A;
-                using (LinearGradientBrush bloom = new LinearGradientBrush(bounds,
-                    Color.FromArgb(glowAlpha, theme.Down), Color.FromArgb(0, theme.Up), 42f))
-                {
-                    g.FillPath(bloom, path);
-                }
-
-                GraphicsState state = g.Save();
+                var state = g.Save();
                 g.SetClip(path, CombineMode.Intersect);
 
-                int sheenAlpha = theme.Sheen.A;
-                RectangleF topBand = new RectangleF(bounds.X, bounds.Y, bounds.Width, bounds.Height * 0.62f);
-                if (topBand.Height >= 1f)
+                // 2. Soft internal caustic color bounce from opposing edges
+                using (var leftCaustic = new GraphicsPath())
                 {
-                    using (LinearGradientBrush sheen = new LinearGradientBrush(topBand,
-                        Color.FromArgb(sheenAlpha, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), LinearGradientMode.Vertical))
+                    float rw = bounds.Width * 0.92f;
+                    float rh = bounds.Height * 1.15f;
+                    leftCaustic.AddEllipse(bounds.X - rw * 0.34f, bounds.Y - rh * 0.42f, rw, rh);
+                    using (var pgb = new PathGradientBrush(leftCaustic))
                     {
-                        g.FillRectangle(sheen, topBand);
+                        pgb.CenterColor = Color.FromArgb((int)(Math.Min(255, (light ? 30 : 44) * strength)), accentLeft);
+                        pgb.SurroundColors = new[] { Color.Transparent };
+                        g.FillPath(pgb, leftCaustic);
+                    }
+                }
+                using (var rightCaustic = new GraphicsPath())
+                {
+                    float rw = bounds.Width * 0.88f;
+                    float rh = bounds.Height * 1.1f;
+                    rightCaustic.AddEllipse(bounds.Right - rw * 0.62f, bounds.Bottom - rh * 0.56f, rw, rh);
+                    using (var pgb = new PathGradientBrush(rightCaustic))
+                    {
+                        pgb.CenterColor = Color.FromArgb((int)(Math.Min(255, (light ? 22 : 34) * strength)), accentRight);
+                        pgb.SurroundColors = new[] { Color.Transparent };
+                        g.FillPath(pgb, rightCaustic);
                     }
                 }
 
-                RectangleF lowBand = new RectangleF(bounds.X, bounds.Y + bounds.Height * 0.58f,
-                    bounds.Width, Math.Max(1f, bounds.Height * 0.42f));
-                using (LinearGradientBrush shade = new LinearGradientBrush(lowBand,
-                    Color.FromArgb(0, 0, 0, 0), theme.Light ? Color.FromArgb(16, 0, 0, 0) : Color.FromArgb(48, 0, 0, 0),
-                    LinearGradientMode.Vertical))
+                // 3. Curved optical meniscus dome (soft feathered glass curvature)
+                float domeH = Math.Max(6f, bounds.Height * 0.72f);
+                var domeRect = new RectangleF(bounds.X, bounds.Y, bounds.Width, domeH);
+                using (var dome = new GraphicsPath())
                 {
-                    g.FillRectangle(shade, lowBand);
+                    dome.AddEllipse(bounds.X - bounds.Width * 0.22f, bounds.Y - domeH * 0.48f,
+                        bounds.Width * 1.44f, domeH * 1.08f);
+                    using (var domeBrush = new LinearGradientBrush(domeRect,
+                        Color.FromArgb((int)(Math.Min(255, (light ? 84 : 52) * strength)), 255, 255, 255),
+                        Color.FromArgb(0, 255, 255, 255), 94f))
+                    {
+                        ColorBlend db = new ColorBlend(3);
+                        db.Colors = new[] {
+                            Color.FromArgb((int)(Math.Min(255, (light ? 84 : 50) * strength)), 255, 255, 255),
+                            Color.FromArgb((int)(Math.Min(255, (light ? 26 : 16) * strength)), 228, 240, 255),
+                            Color.FromArgb(0, 255, 255, 255)
+                        };
+                        db.Positions = new[] { 0f, 0.48f, 1f };
+                        domeBrush.InterpolationColors = db;
+                        g.FillPath(domeBrush, dome);
+                    }
                 }
 
-                TextureBrush grain = theme.Light ? _lightGrain : _darkGrain;
+                // 4. Weighted bottom optical trough (gives glass real thickness/mass)
+                float troughH = Math.Max(3f, bounds.Height * 0.42f);
+                var lowBand = new RectangleF(bounds.X, bounds.Bottom - troughH, bounds.Width, troughH);
+                using (var trough = new LinearGradientBrush(lowBand,
+                    Color.FromArgb(0, 0, 0, 0),
+                    Color.FromArgb((int)(Math.Min(255, (light ? 24 : 84) * strength)), 4, 4, 12), 90f))
+                {
+                    g.FillRectangle(trough, lowBand);
+                }
+
+                // 5. Crisp micro-grain frosted texture
+                TextureBrush grain = light ? _lightGrain : _darkGrain;
                 if (grain != null) g.FillRectangle(grain, bounds);
+
+                // 6. Inner chromatic refraction crescent along bottom-right edge
+                var innerRect = RectangleF.Inflate(bounds, -1.6f * s, -1.6f * s);
+                if (innerRect.Width > 4f && innerRect.Height > 4f)
+                {
+                    using (var innerPath = RoundedRect(innerRect, Math.Max(1f, radius - 1.6f * s)))
+                    using (var innerRim = new LinearGradientBrush(innerRect,
+                        Color.FromArgb((int)(Math.Min(255, (light ? 130 : 72) * strength)), 255, 255, 255),
+                        Color.FromArgb((int)(Math.Min(255, (light ? 28 : 42) * strength)), accentRight), 135f))
+                    using (var innerPen = new Pen(innerRim, Math.Max(0.8f, 0.9f * s)))
+                    {
+                        ColorBlend cb = new ColorBlend(4);
+                        cb.Colors = new[] {
+                            Color.FromArgb((int)(Math.Min(255, (light ? 150 : 90) * strength)), 255, 255, 255),
+                            Color.FromArgb((int)(Math.Min(255, 20 * strength)), 160, 232, 255),
+                            Color.FromArgb((int)(Math.Min(255, 8 * strength)), 204, 178, 255),
+                            Color.FromArgb((int)(Math.Min(255, (light ? 40 : 62) * strength)), accentRight)
+                        };
+                        cb.Positions = new[] { 0f, 0.3f, 0.65f, 1f };
+                        innerRim.InterpolationColors = cb;
+                        g.DrawPath(innerPen, innerPath);
+                    }
+                }
 
                 g.Restore(state);
 
-                int rimAlpha = theme.RimTop.A;
-                using (LinearGradientBrush rim = new LinearGradientBrush(bounds,
-                    Color.FromArgb(rimAlpha, theme.RimTop), theme.RimBottom, LinearGradientMode.Vertical))
-                using (Pen pen = new Pen(rim, 1f))
+                // 7. Crisp outer specular lens bevel (prismatic top-left → cool cyan → subtle violet → pearl bottom)
+                using (var rim = new LinearGradientBrush(bounds, Color.White, accentRight, 132f))
                 {
-                    g.DrawPath(pen, path);
+                    ColorBlend rb = new ColorBlend(4);
+                    rb.Colors = new[] {
+                        Color.FromArgb((int)(Math.Min(255, (light ? 210 : 185) * strength)), 255, 255, 255),
+                        Color.FromArgb((int)(Math.Min(255, (light ? 110 : 108) * strength)), 168, 224, 255),
+                        Color.FromArgb((int)(Math.Min(255, (light ? 78 : 88) * strength)), 186, 152, 250),
+                        Color.FromArgb((int)(Math.Min(255, (light ? 130 : 128) * strength)), 238, 228, 255)
+                    };
+                    rb.Positions = new[] { 0f, 0.35f, 0.72f, 1f };
+                    rim.InterpolationColors = rb;
+                    using (var pen = new Pen(rim, Math.Max(1f, 1.25f * s)))
+                        g.DrawPath(pen, path);
                 }
 
-                if (bounds.Height > 9f)
+                // 8. Razor-thin top crest glinting edge
+                if (bounds.Width > radius * 2.2f + 4f && bounds.Height > 10f)
                 {
-                    int edgeAlpha = 64;
-                    using (Pen edge = new Pen(Color.FromArgb(edgeAlpha, 255, 255, 255), 1f))
+                    using (var crest = new LinearGradientBrush(
+                        new PointF(bounds.X + radius, bounds.Y),
+                        new PointF(bounds.Right - radius, bounds.Y),
+                        Color.Transparent, Color.Transparent))
                     {
-                        g.DrawLine(edge, bounds.X + radius, bounds.Y + 0.6f,
-                            bounds.Right - radius, bounds.Y + 0.6f);
+                        ColorBlend cb = new ColorBlend(3);
+                        cb.Colors = new[] {
+                            Color.FromArgb(0, 255, 255, 255),
+                            Color.FromArgb((int)(Math.Min(255, (light ? 190 : 155) * strength)), 255, 255, 255),
+                            Color.FromArgb(0, 255, 255, 255)
+                        };
+                        cb.Positions = new[] { 0f, 0.42f, 1f };
+                        crest.InterpolationColors = cb;
+                        using (var cp = new Pen(crest, Math.Max(1f, 1.1f * s)))
+                            g.DrawLine(cp, bounds.X + radius, bounds.Y + 0.6f * s, bounds.Right - radius, bounds.Y + 0.6f * s);
                     }
                 }
             }
@@ -101,7 +177,7 @@ namespace LyricsMeter
         private static void EnsureGrain()
         {
             if (_darkGrainTile != null) return;
-            _darkGrainTile = CreateNoise(14, Color.FromArgb(255, 255, 255));
+            _darkGrainTile = CreateNoise(12, Color.FromArgb(255, 255, 255));
             _lightGrainTile = CreateNoise(7, Color.FromArgb(0, 0, 0));
             _darkGrain = new TextureBrush(_darkGrainTile, WrapMode.Tile);
             _lightGrain = new TextureBrush(_lightGrainTile, WrapMode.Tile);

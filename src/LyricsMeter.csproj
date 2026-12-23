@@ -65,6 +65,12 @@
     <None Include="app.manifest" />
     <Compile Include="Theme.cs" />
     <Compile Include="LiquidGlass.cs" />
+    <Compile Include="PopupSurface.cs" />
+    <Compile Include="ThemeEditor.cs" />
+    <Compile Include="SettingsPopup.cs" />
+    <Compile Include="Updates.cs" />
+    <Compile Include="UpdatesMenu.cs" />
+    <Compile Include="UpdateNotice.cs" />
     <Compile Include="MediaMonitor.cs" />
     <Compile Include="Lyrics.cs" />
     <Compile Include="UserProfile.cs" />
@@ -77,6 +83,30 @@
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <ItemGroup>
+    <EmbeddedResource Include="..\resources\logo-48.png">
+      <LogicalName>LyricsMeter.logo-48.png</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\resources\banner-appearance.png">
+      <LogicalName>LyricsMeter.banner-appearance.png</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\resources\banner-source.png">
+      <LogicalName>LyricsMeter.banner-source.png</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\resources\banner-settings.png">
+      <LogicalName>LyricsMeter.banner-settings.png</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\resources\soft-knit.png">
+      <LogicalName>LyricsMeter.soft-knit.png</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\resources\settings-bg.jpg">
+      <LogicalName>LyricsMeter.settings-bg.jpg</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\resources\Poppins-SemiBold.ttf">
+      <LogicalName>LyricsMeter.Poppins-SemiBold.ttf</LogicalName>
+    </EmbeddedResource>
+    <EmbeddedResource Include="..\resources\Poppins-Bold.ttf">
+      <LogicalName>LyricsMeter.Poppins-Bold.ttf</LogicalName>
+    </EmbeddedResource>
     <EmbeddedResource Include="..\resources\app.ico">
       <Link>app.ico</Link>
       <LogicalName>LyricsMeter.app.ico</LogicalName>

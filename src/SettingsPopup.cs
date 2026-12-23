@@ -1,0 +1,1851 @@
+using System;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Windows.Forms;
+
+namespace LyricsMeter
+{
+    internal sealed class SettingsState
+    {
+        internal bool ShowSpeed;
+        internal bool ShowLyrics;
+        internal bool AlwaysOnTop;
+        internal bool UseBits;
+        internal bool AlignLeft;
+        internal int ThemeIndex;
+        internal int TransitionIndex;
+        internal bool AutoWidth;
+        internal int CustomWidth;
+        internal int SectionGap;
+        internal int PopupGap;
+        internal int LyricsSource;
+        internal bool StartWithWindows;
+        internal bool AutoUpdate;
+        internal string VersionText;
+        internal string UpdateVersion;
+        internal bool HasSong;
+        internal bool HasLyrics;
+        internal string LyricsActionText;
+        internal string[] TransitionNames;
+    }
+
+    internal sealed class SettingsPopup : Form
+    {
+        private enum Page { Home, Appearance, Source, Settings }
+
+        // Midnight twilight + glossy Windows Aero palette
+        private static readonly Color CardBgTop = Color.FromArgb(19, 17, 32);
+        private static readonly Color CardBgBot = Color.FromArgb(11, 10, 20);
+        private static readonly Color CardBg = Color.FromArgb(15, 13, 25);
+        private static readonly Color FrameBorderTop = Color.FromArgb(164, 134, 240);
+        private static readonly Color FrameBorderBot = Color.FromArgb(78, 68, 128);
+        private static readonly Color SegInactiveTop = Color.FromArgb(44, 40, 62);
+        private static readonly Color SegInactiveBot = Color.FromArgb(28, 25, 42);
+        private static readonly Color SegActiveTop = Color.FromArgb(250, 248, 255);
+        private static readonly Color SegActiveBot = Color.FromArgb(212, 206, 232);
+        private static readonly Color SegActiveText = Color.FromArgb(20, 18, 30);
+        private static readonly Color CheckCream = Color.FromArgb(248, 238, 214);
+        private static readonly Color CheckAccent = Color.FromArgb(198, 148, 255);
+        private static readonly Color MutedInk = Color.FromArgb(204, 204, 232);
+        private static readonly Color BoltYellow = Color.FromArgb(255, 214, 64);
+
+        private Page _page = Page.Home;
+        private float _scale = 1f;
+        private Bitmap _logoBitmap;
+        private Bitmap _appearanceArt;
+        private Bitmap _sourceArt;
+        private Bitmap _settingsArt;
+        private Bitmap _knitArt;
+        private Bitmap _bgArt;
+        private SettingsState _state = new SettingsState();
+        private bool _syncing;
+        private readonly ToolTip _tips = new ToolTip();
+
+        // Home controls
+        private readonly ModeToggle _modeToggle;
+        private readonly StyledCheck _alwaysOnTop;
+        private readonly StyledCheck _showInBits;
+        private readonly BannerCard _appearanceCard;
+        private readonly BannerCard _sourceCard;
+        private readonly BannerCard _settingsCard;
+        private readonly FooterBar _footer;
+
+        // Sub-page header & controls (drawn directly on Form for seamless Aero aura bg)
+        private readonly AeroButton _backButton;
+        private readonly Label _subTitle;
+
+        // Appearance controls (3x3 theme grid + position + fonts + transition picker + width + spacing)
+        private readonly ThemeTile[] _themeTiles = new ThemeTile[8];
+        private readonly AeroButton _customizeTile;
+        private readonly StyledCheck _posLeft;
+        private readonly StyledCheck _posRight;
+        private readonly AeroButton _fontLyricsBtn;
+        private readonly AeroButton _fontSpeedBtn;
+        private readonly AeroButton _fontResetBtn;
+        private readonly AeroPicker _transPicker;
+        private readonly StyledCheck _autoWidthCheck;
+        private readonly AeroStepper _widthStepper;
+        private readonly AeroStepper _spacingStepper;
+        private readonly AeroStepper _gapStepper;
+
+        // Source controls (2x5 bubbly source tiles + View/Retry lyrics button)
+        private readonly SourceTile[] _sourceTiles = new SourceTile[LyricsLookup.SourceNames.Length];
+        private readonly AeroButton _viewLyricsBtn;
+
+        // Settings controls (clean, focused set matching user preference)
+        private readonly AeroButton _resetStatsBtn;
+        private readonly AeroButton _taskMgrBtn;
+        private readonly StyledCheck _startupCheck;
+        private readonly AeroButton _exitBtn;
+
+        // Sub-page section labels
+        private readonly Label _lblPos;
+        private readonly Label _lblFonts;
+        private readonly Label _lblTrans;
+        private readonly Label _lblWidth;
+        private readonly Label _lblSpace;
+        private readonly Label _lblSpaceCap;
+        private readonly Label _lblGapCap;
+        private readonly Label _lblSrc;
+
+        // Callbacks
+        internal Action<bool, bool> ModeChanged;
+        internal Action<bool> AlwaysOnTopChanged;
+        internal Action<bool> UseBitsChanged;
+        internal Action<bool> AlignLeftChanged;
+        internal Action<int> ThemeChanged;
+        internal Action CustomizeThemeClicked;
+        internal Action<int> TransitionChanged;
+        internal Action<bool, int> WidthChanged;
+        internal Action<int> SectionGapChanged;
+        internal Action<int> PopupGapChanged;
+        internal Action<bool> ChooseFontClicked;
+        internal Action RestoreFontsClicked;
+        internal Action<int> SourceChanged;
+        internal Action LyricsActionClicked;
+        internal Action ResetStatsClicked;
+        internal Action OpenTaskManagerClicked;
+        internal Action StartWithWindowsClicked;
+        internal Action CheckUpdatesClicked;
+        internal Action<bool> AutoUpdateChanged;
+        internal Action UpdateBadgeClicked;
+        internal Action ExitClicked;
+
+        internal bool OwnsOpenPopup(Point screenPoint)
+        {
+            return _transPicker != null && _transPicker.ContainsOpenMenu(screenPoint);
+        }
+
+        private static Bitmap LoadEmbeddedBitmap(string resourceName)
+        {
+            try
+            {
+                using (var stream = typeof(SettingsPopup).Assembly.GetManifestResourceStream(resourceName))
+                {
+                    if (stream != null)
+                        using (var img = Image.FromStream(stream))
+                            return new Bitmap(img);
+                }
+            }
+            catch { }
+            return null;
+        }
+
+        internal SettingsPopup(Icon appIcon)
+        {
+            _logoBitmap = LoadEmbeddedBitmap("LyricsMeter.logo-48.png");
+            if (_logoBitmap == null && appIcon != null)
+            {
+                try { _logoBitmap = appIcon.ToBitmap(); } catch { }
+            }
+            _appearanceArt = LoadEmbeddedBitmap("LyricsMeter.banner-appearance.png");
+            _sourceArt = LoadEmbeddedBitmap("LyricsMeter.banner-source.png");
+            _settingsArt = LoadEmbeddedBitmap("LyricsMeter.banner-settings.png");
+            _knitArt = LoadEmbeddedBitmap("LyricsMeter.soft-knit.png");
+            _bgArt = LoadEmbeddedBitmap("LyricsMeter.settings-bg.jpg");
+
+            FormBorderStyle = FormBorderStyle.None;
+            ShowInTaskbar = false;
+            StartPosition = FormStartPosition.Manual;
+            AutoScaleMode = AutoScaleMode.None;
+            TopMost = true;
+            DoubleBuffered = true;
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+            KeyPreview = true;
+            BackColor = CardBg;
+            ForeColor = Color.White;
+            Font = ThemePalette.MakeFont(ThemePalette.UiFamily, 12.5f, false);
+            AccessibleName = "LyricsMeter settings";
+
+            KeyDown += (s, e) =>
+            {
+                if (e.KeyCode != Keys.Escape) return;
+                if (_transPicker != null && _transPicker.HasOpenMenu) { _transPicker.CloseMenu(); return; }
+                if (_page != Page.Home) ShowPage(Page.Home);
+                else Hide();
+            };
+
+            VisibleChanged += (s, e) =>
+            {
+                if (!Visible && _transPicker != null) _transPicker.CloseMenu();
+            };
+
+            // Home controls
+            _modeToggle = new ModeToggle();
+            _modeToggle.SelectionChanged += mode =>
+            {
+                if (_syncing || ModeChanged == null) return;
+                if (mode == 0) ModeChanged(true, false);
+                else if (mode == 1) ModeChanged(true, true);
+                else ModeChanged(false, true);
+            };
+
+            _alwaysOnTop = new StyledCheck("Always on top");
+            _alwaysOnTop.CheckedChanged += (s, e) => { if (!_syncing && AlwaysOnTopChanged != null) AlwaysOnTopChanged(_alwaysOnTop.Checked); };
+            _showInBits = new StyledCheck("Show in Bits");
+            _showInBits.CheckedChanged += (s, e) => { if (!_syncing && UseBitsChanged != null) UseBitsChanged(_showInBits.Checked); };
+
+            _appearanceCard = new BannerCard("Appearance", _appearanceArt,
+                Color.FromArgb(196, 132, 252), Color.FromArgb(246, 173, 108),
+                Color.FromArgb(212, 22, 16, 42), Color.FromArgb(38, 56, 28, 72));
+            _appearanceCard.Click += (s, e) => ShowPage(Page.Appearance);
+
+            _sourceCard = new BannerCard("Source", _sourceArt,
+                Color.FromArgb(124, 232, 178), Color.FromArgb(192, 132, 252),
+                Color.FromArgb(212, 16, 28, 22), Color.FromArgb(28, 22, 48, 36));
+            _sourceCard.Click += (s, e) => ShowPage(Page.Source);
+
+            _settingsCard = new BannerCard("Settings", _settingsArt,
+                Color.FromArgb(110, 226, 246), Color.FromArgb(164, 136, 248),
+                Color.FromArgb(216, 12, 22, 38), Color.FromArgb(24, 18, 44, 62));
+            _settingsCard.Click += (s, e) => ShowPage(Page.Settings);
+
+            _footer = new FooterBar(_logoBitmap);
+            _footer.BoltClicked += (s, e) => { Hide(); if (UpdateBadgeClicked != null) UpdateBadgeClicked(); };
+            _tips.SetToolTip(_footer, "LyricsMeter");
+
+            // Sub-page header
+            _backButton = new AeroButton("\u2190 Back", Color.FromArgb(66, 56, 102), Color.FromArgb(34, 29, 54), Color.FromArgb(156, 132, 224));
+            _backButton.Click += (s, e) => ShowPage(Page.Home);
+            _subTitle = new Label
+            {
+                ForeColor = Color.White,
+                BackColor = Color.Transparent,
+                UseCompatibleTextRendering = true,
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+
+            // Appearance sub-page: 3x3 theme grid matching user mockup
+            for (int i = 0; i < 8; i++)
+            {
+                int idx = i;
+                var tile = new ThemeTile(ThemePalette.Names[i], i, i == 7 ? _knitArt : null);
+                tile.Click += (s, e) =>
+                {
+                    if (_syncing) return;
+                    if (ThemeChanged != null) ThemeChanged(idx);
+                };
+                _themeTiles[i] = tile;
+                Controls.Add(tile);
+            }
+            _customizeTile = new AeroButton("Customize", Color.FromArgb(158, 66, 78), Color.FromArgb(98, 38, 48), Color.FromArgb(244, 148, 162));
+            _customizeTile.Click += (s, e) => { Hide(); if (CustomizeThemeClicked != null) CustomizeThemeClicked(); };
+
+            _lblPos = MakeCaption("Taskbar position");
+            _posLeft = new StyledCheck("Left edge");
+            _posRight = new StyledCheck("Right edge");
+            _posLeft.CheckedChanged += (s, e) =>
+            {
+                if (_syncing) return;
+                if (_posLeft.Checked) { _syncing = true; _posRight.SetCheckedImmediate(false); _syncing = false; if (AlignLeftChanged != null) AlignLeftChanged(true); }
+                else if (!_posRight.Checked) { _syncing = true; _posLeft.SetCheckedImmediate(true); _syncing = false; }
+            };
+            _posRight.CheckedChanged += (s, e) =>
+            {
+                if (_syncing) return;
+                if (_posRight.Checked) { _syncing = true; _posLeft.SetCheckedImmediate(false); _syncing = false; if (AlignLeftChanged != null) AlignLeftChanged(false); }
+                else if (!_posLeft.Checked) { _syncing = true; _posRight.SetCheckedImmediate(true); _syncing = false; }
+            };
+
+            _lblFonts = MakeCaption("Text appearance");
+            _fontLyricsBtn = new AeroButton("Lyrics...", Color.FromArgb(66, 54, 108), Color.FromArgb(34, 28, 56), Color.FromArgb(182, 134, 240));
+            _fontLyricsBtn.Click += (s, e) => { Hide(); if (ChooseFontClicked != null) ChooseFontClicked(true); };
+            _fontSpeedBtn = new AeroButton("Speed...", Color.FromArgb(66, 54, 108), Color.FromArgb(34, 28, 56), Color.FromArgb(182, 134, 240));
+            _fontSpeedBtn.Click += (s, e) => { Hide(); if (ChooseFontClicked != null) ChooseFontClicked(false); };
+            _fontResetBtn = new AeroButton("Reset", Color.FromArgb(58, 50, 86), Color.FromArgb(30, 26, 46), Color.FromArgb(148, 128, 200));
+            _fontResetBtn.Click += (s, e) => { if (RestoreFontsClicked != null) RestoreFontsClicked(); };
+
+            _lblTrans = MakeCaption("Lyric transition");
+            _transPicker = new AeroPicker(new[] { "Instant", "Fade", "Slide", "Spring", "Pop", "Curtain", "Shimmer", "Shift", "Pixel", "Glow reveal" });
+            _transPicker.SelectedIndexChanged += idx => { if (!_syncing && TransitionChanged != null) TransitionChanged(idx); };
+
+            _lblWidth = MakeCaption("Lyrics width (px)");
+            _autoWidthCheck = new StyledCheck("Auto fit width");
+            _autoWidthCheck.CheckedChanged += (s, e) =>
+            {
+                _widthStepper.Enabled = !_autoWidthCheck.Checked;
+                if (!_syncing && WidthChanged != null) WidthChanged(_autoWidthCheck.Checked, _widthStepper.Value);
+            };
+            _widthStepper = new AeroStepper(60, 1600, 10, 190);
+            _widthStepper.ValueChanged += v => { if (!_syncing && WidthChanged != null) WidthChanged(_autoWidthCheck.Checked, v); };
+
+            _lblSpace = MakeCaption("Spacing & popup gap (px)");
+            _lblSpaceCap = MakeCaption("Spacing");
+            _lblGapCap = MakeCaption("Popup");
+            _spacingStepper = new AeroStepper(0, 300, 2, 8);
+            _spacingStepper.ValueChanged += v => { if (!_syncing && SectionGapChanged != null) SectionGapChanged(v); };
+            _gapStepper = new AeroStepper(0, 500, 2, 8);
+            _gapStepper.ValueChanged += v => { if (!_syncing && PopupGapChanged != null) PopupGapChanged(v); };
+
+            // Source sub-page: clean 2x5 bubbly source tiles + View lyrics button (NO AI)
+            _lblSrc = MakeCaption("Lyrics source");
+            for (int i = 0; i < LyricsLookup.SourceNames.Length; i++)
+            {
+                int idx = i;
+                var tile = new SourceTile(LyricsLookup.SourceNames[i]);
+                tile.Click += (s, e) =>
+                {
+                    if (_syncing) return;
+                    if (SourceChanged != null) SourceChanged(idx);
+                };
+                _sourceTiles[i] = tile;
+                Controls.Add(tile);
+            }
+            _viewLyricsBtn = new AeroButton("View lyrics", Color.FromArgb(44, 108, 92), Color.FromArgb(24, 62, 54), Color.FromArgb(124, 232, 178));
+            _viewLyricsBtn.Click += (s, e) => { Hide(); if (LyricsActionClicked != null) LyricsActionClicked(); };
+
+            // Settings sub-page: clean, focused Liquid Glass controls
+            _resetStatsBtn = new AeroButton("Reset Session Stats", Color.FromArgb(46, 86, 126), Color.FromArgb(20, 42, 68), Color.FromArgb(128, 224, 248));
+            _resetStatsBtn.Click += (s, e) => { if (ResetStatsClicked != null) ResetStatsClicked(); };
+
+            _taskMgrBtn = new AeroButton("Open Task Manager", Color.FromArgb(58, 66, 120), Color.FromArgb(28, 34, 68), Color.FromArgb(164, 186, 252));
+            _taskMgrBtn.Click += (s, e) => { Hide(); if (OpenTaskManagerClicked != null) OpenTaskManagerClicked(); };
+
+            _startupCheck = new StyledCheck("Start with Windows");
+            _startupCheck.CheckedChanged += (s, e) => { if (!_syncing && StartWithWindowsClicked != null) StartWithWindowsClicked(); };
+
+            _exitBtn = new AeroButton("Exit LyricsMeter", Color.FromArgb(148, 48, 68), Color.FromArgb(80, 22, 36), Color.FromArgb(248, 132, 152));
+            _exitBtn.Click += (s, e) => { Hide(); if (ExitClicked != null) ExitClicked(); };
+
+            Controls.AddRange(new Control[] {
+                _modeToggle, _alwaysOnTop, _showInBits,
+                _appearanceCard, _sourceCard, _settingsCard, _footer,
+                _backButton, _subTitle,
+                _customizeTile, _lblPos, _posLeft, _posRight,
+                _lblFonts, _fontLyricsBtn, _fontSpeedBtn, _fontResetBtn,
+                _lblTrans, _transPicker,
+                _lblWidth, _autoWidthCheck, _widthStepper,
+                _lblSpace, _lblSpaceCap, _spacingStepper, _lblGapCap, _gapStepper,
+                _lblSrc, _viewLyricsBtn,
+                _resetStatsBtn, _taskMgrBtn, _startupCheck, _exitBtn
+            });
+
+            ApplyLayout();
+        }
+
+        private static Label MakeCaption(string text)
+        {
+            return new Label
+            {
+                Text = text,
+                UseMnemonic = false,
+                UseCompatibleTextRendering = true,
+                ForeColor = MutedInk,
+                BackColor = Color.Transparent,
+                TextAlign = ContentAlignment.MiddleLeft
+            };
+        }
+
+        internal void ApplyState(SettingsState state)
+        {
+            _state = state ?? new SettingsState();
+            _syncing = true;
+            try
+            {
+                if (_state.ShowSpeed && !_state.ShowLyrics) _modeToggle.SetSelectedImmediate(0);
+                else if (!_state.ShowSpeed && _state.ShowLyrics) _modeToggle.SetSelectedImmediate(2);
+                else _modeToggle.SetSelectedImmediate(1);
+
+                _alwaysOnTop.SetCheckedImmediate(_state.AlwaysOnTop);
+                _showInBits.SetCheckedImmediate(_state.UseBits);
+                _posLeft.SetCheckedImmediate(_state.AlignLeft);
+                _posRight.SetCheckedImmediate(!_state.AlignLeft);
+
+                for (int i = 0; i < _themeTiles.Length; i++)
+                    _themeTiles[i].SetSelected(_state.ThemeIndex == i);
+                _customizeTile.SetActiveRing(_state.ThemeIndex == 8);
+
+                if (_state.TransitionNames != null) _transPicker.SetItems(_state.TransitionNames);
+                _transPicker.SetSelectedIndex(_state.TransitionIndex);
+
+                _autoWidthCheck.SetCheckedImmediate(_state.AutoWidth);
+                _widthStepper.SetValue(_state.CustomWidth);
+                _widthStepper.Enabled = !_state.AutoWidth;
+                _spacingStepper.SetValue(_state.SectionGap);
+                _gapStepper.SetValue(_state.PopupGap);
+
+                for (int i = 0; i < _sourceTiles.Length; i++)
+                    _sourceTiles[i].SetSelected(_state.LyricsSource == i);
+
+                _viewLyricsBtn.Enabled = _state.HasSong;
+                _viewLyricsBtn.Text = string.IsNullOrEmpty(_state.LyricsActionText)
+                    ? (_state.HasLyrics ? "View lyrics" : "No song playing")
+                    : _state.LyricsActionText;
+
+                _startupCheck.SetCheckedImmediate(_state.StartWithWindows);
+
+                bool hasUpdate = !string.IsNullOrEmpty(_state.UpdateVersion);
+                _footer.VersionText = _state.VersionText ?? "v0.3";
+                _footer.UpdateVersion = hasUpdate ? _state.UpdateVersion : null;
+                _footer.Invalidate();
+                _tips.SetToolTip(_footer, hasUpdate
+                    ? "Update available: v" + _state.UpdateVersion + " — click the bolt to update"
+                    : "LyricsMeter " + _footer.VersionText);
+            }
+            finally { _syncing = false; }
+        }
+
+        private Rectangle _lastAnchor = Rectangle.Empty;
+        private int _lastGap = 8;
+
+        internal void Open(Form owner, Rectangle anchor, int gap)
+        {
+            _lastAnchor = anchor;
+            _lastGap = gap;
+            _page = Page.Home;
+            ApplyLayout();
+            PositionToAnchor(anchor, gap, false);
+            if (owner != null && owner != this && Owner != owner) Owner = owner;
+            if (!Visible) Show();
+            Activate();
+        }
+
+        private void PositionToAnchor(Rectangle anchor, int gap, bool keepBottom)
+        {
+            var wa = Screen.FromRectangle(anchor).WorkingArea;
+            int x = keepBottom ? Left : anchor.Left;
+            int y = keepBottom ? (Bottom - Height) : (anchor.Top - Height - gap);
+            if (y < wa.Top + 6)
+            {
+                if (!keepBottom && anchor.Bottom + gap + Height <= wa.Bottom) y = anchor.Bottom + gap;
+                else y = wa.Top + 6;
+            }
+            if (y + Height > wa.Bottom - 4) y = wa.Bottom - Height - 4;
+            x = Math.Max(wa.Left + 4, Math.Min(x, wa.Right - Width - 4));
+            Location = new Point(x, Math.Max(wa.Top + 4, y));
+        }
+
+        private void ShowPage(Page page)
+        {
+            _transPicker.CloseMenu();
+            int oldBottom = Bottom;
+            _page = page;
+            ApplyLayout();
+            if (Visible)
+            {
+                var wa = Screen.FromControl(this).WorkingArea;
+                int y = oldBottom - Height;
+                if (y + Height > wa.Bottom - 4) y = wa.Bottom - Height - 4;
+                if (y < wa.Top + 4) y = wa.Top + 4;
+                int x = Math.Max(wa.Left + 4, Math.Min(Left, wa.Right - Width - 4));
+                Location = new Point(x, y);
+            }
+            else if (!_lastAnchor.IsEmpty)
+            {
+                PositionToAnchor(_lastAnchor, _lastGap, false);
+            }
+        }
+
+        private void ApplyLayout()
+        {
+            _scale = this.DeviceScale();
+            int cardW = S(344);
+            int cardH = _page == Page.Home ? S(376)
+                : _page == Page.Appearance ? S(518)
+                : _page == Page.Source ? S(404)
+                : S(288);
+            int padX = S(18);
+            int innerW = cardW - padX * 2;
+            int rightEdge = cardW - padX;
+
+            ClientSize = new Size(cardW, cardH);
+            var oldRegion = Region;
+            using (var shape = LiquidGlass.RoundedRect(new RectangleF(0, 0, cardW, cardH), S(20)))
+                Region = new Region(shape);
+            if (oldRegion != null) oldRegion.Dispose();
+
+            bool isHome = (_page == Page.Home);
+            bool isApp = (_page == Page.Appearance);
+            bool isSrc = (_page == Page.Source);
+            bool isSet = (_page == Page.Settings);
+
+            _modeToggle.Visible = isHome;
+            _alwaysOnTop.Visible = isHome;
+            _showInBits.Visible = isHome;
+            _appearanceCard.Visible = isHome;
+            _sourceCard.Visible = isHome;
+            _settingsCard.Visible = isHome;
+            _footer.Visible = isHome;
+
+            _backButton.Visible = !isHome;
+            _subTitle.Visible = !isHome;
+
+            foreach (var t in _themeTiles) t.Visible = isApp;
+            _customizeTile.Visible = isApp;
+            _lblPos.Visible = isApp; _posLeft.Visible = isApp; _posRight.Visible = isApp;
+            _lblFonts.Visible = isApp; _fontLyricsBtn.Visible = isApp; _fontSpeedBtn.Visible = isApp; _fontResetBtn.Visible = isApp;
+            _lblTrans.Visible = isApp; _transPicker.Visible = isApp;
+            _lblWidth.Visible = isApp; _autoWidthCheck.Visible = isApp; _widthStepper.Visible = isApp;
+            _lblSpace.Visible = isApp; _lblSpaceCap.Visible = isApp; _spacingStepper.Visible = isApp; _lblGapCap.Visible = isApp; _gapStepper.Visible = isApp;
+
+            foreach (var s in _sourceTiles) s.Visible = isSrc;
+            _lblSrc.Visible = isSrc;
+            _viewLyricsBtn.Visible = isSrc;
+
+            _resetStatsBtn.Visible = isSet;
+            _taskMgrBtn.Visible = isSet;
+            _startupCheck.Visible = isSet;
+            _exitBtn.Visible = isSet;
+
+            var capFont = ThemePalette.MakeFont(ThemePalette.UiFamily, S(11.5f), false);
+            var btnFont = ThemePalette.MakeFont(ThemePalette.UiFamily, S(12.25f), true);
+
+            if (isHome)
+            {
+                _modeToggle.Bounds = new Rectangle(padX, S(18), innerW, S(46));
+                _modeToggle.SetScale(_scale);
+
+                int checkY = S(76);
+                int checkH = S(30);
+                int colW = (innerW - S(12)) / 2;
+                _alwaysOnTop.Bounds = new Rectangle(padX, checkY, colW, checkH);
+                _showInBits.Bounds = new Rectangle(rightEdge - colW, checkY, colW, checkH);
+                _alwaysOnTop.SetScale(_scale);
+                _showInBits.SetScale(_scale);
+
+                int bannerY = S(118);
+                int bannerH = S(54);
+                int bannerGap = S(13);
+                _appearanceCard.Bounds = new Rectangle(padX, bannerY, innerW, bannerH);
+                _sourceCard.Bounds = new Rectangle(padX, bannerY + bannerH + bannerGap, innerW, bannerH);
+                _settingsCard.Bounds = new Rectangle(padX, bannerY + (bannerH + bannerGap) * 2, innerW, bannerH);
+                _appearanceCard.SetScale(_scale);
+                _sourceCard.SetScale(_scale);
+                _settingsCard.SetScale(_scale);
+
+                _footer.Bounds = new Rectangle(padX, cardH - S(54), innerW, S(38));
+                _footer.SetScale(_scale);
+            }
+            else
+            {
+                _backButton.SetScale(_scale);
+                _backButton.Font = ThemePalette.MakeFont(ThemePalette.UiFamily, S(11.5f), true);
+                _backButton.Bounds = new Rectangle(padX, S(16), S(80), S(32));
+                _subTitle.Bounds = new Rectangle(padX + S(92), S(16), innerW - S(92), S(32));
+                _subTitle.Font = ThemePalette.MakeFont(ThemePalette.UiFamily, S(17.5f), true);
+                _subTitle.Text = _page.ToString();
+
+                int y = S(58);
+
+                if (isApp)
+                {
+                    // 3x3 Theme Preset Tile Grid — exact flush left & right edges
+                    int gap = S(8);
+                    int tileW = (innerW - gap * 2) / 3;
+                    int tileH = S(46);
+                    for (int i = 0; i < 8; i++)
+                    {
+                        int col = i % 3, row = i / 3;
+                        int x = padX + col * (tileW + gap);
+                        int w = (col == 2) ? (rightEdge - x) : tileW;
+                        _themeTiles[i].SetScale(_scale);
+                        _themeTiles[i].Bounds = new Rectangle(x, y + row * (tileH + gap), w, tileH);
+                    }
+                    int custX = padX + 2 * (tileW + gap);
+                    _customizeTile.SetScale(_scale);
+                    _customizeTile.Font = ThemePalette.MakeFont(ThemePalette.UiFamily, S(12.25f), true);
+                    _customizeTile.Bounds = new Rectangle(custX, y + 2 * (tileH + gap), rightEdge - custX, tileH);
+                    y += tileH * 3 + gap * 2 + S(12);
+
+                    // Taskbar position — uniform 2-column grid matching Home checkboxes
+                    int colW = (innerW - S(12)) / 2;
+                    _lblPos.Font = capFont; _lblPos.Bounds = new Rectangle(padX, y, innerW, S(16)); y += S(18);
+                    _posLeft.SetScale(_scale); _posRight.SetScale(_scale);
+                    _posLeft.Bounds = new Rectangle(padX, y, colW, S(28));
+                    _posRight.Bounds = new Rectangle(rightEdge - colW, y, colW, S(28));
+                    y += S(34);
+
+                    // Text appearance — 3 equal pills flush to rightEdge
+                    _lblFonts.Font = capFont; _lblFonts.Bounds = new Rectangle(padX, y, innerW, S(16)); y += S(18);
+                    int fw = (innerW - S(16)) / 3;
+                    foreach (var fb in new[] { _fontLyricsBtn, _fontSpeedBtn, _fontResetBtn }) { fb.SetScale(_scale); fb.Font = btnFont; }
+                    _fontLyricsBtn.Bounds = new Rectangle(padX, y, fw, S(32));
+                    _fontSpeedBtn.Bounds = new Rectangle(padX + fw + S(8), y, fw, S(32));
+                    _fontResetBtn.Bounds = new Rectangle(padX + (fw + S(8)) * 2, y, rightEdge - (padX + (fw + S(8)) * 2), S(32));
+                    y += S(40);
+
+                    // Lyric transition (custom Liquid Glass dropdown)
+                    _lblTrans.Font = capFont; _lblTrans.Bounds = new Rectangle(padX, y, innerW, S(16)); y += S(18);
+                    _transPicker.SetScale(_scale);
+                    _transPicker.Bounds = new Rectangle(padX, y, innerW, S(32));
+                    y += S(40);
+
+                    // Lyrics width
+                    _lblWidth.Font = capFont; _lblWidth.Bounds = new Rectangle(padX, y, innerW, S(16)); y += S(18);
+                    _autoWidthCheck.SetScale(_scale);
+                    _autoWidthCheck.Bounds = new Rectangle(padX, y, innerW - S(122), S(30));
+                    _widthStepper.SetScale(_scale);
+                    _widthStepper.Bounds = new Rectangle(rightEdge - S(112), y, S(112), S(30));
+                    y += S(36);
+
+                    // Spacing & popup gap — aligned neatly across full innerW
+                    _lblSpace.Font = capFont; _lblSpace.Bounds = new Rectangle(padX, y, innerW, S(16)); y += S(18);
+                    var smallCap = ThemePalette.MakeFont(ThemePalette.UiFamily, S(11f), false);
+                    _lblSpaceCap.Font = smallCap;
+                    _lblSpaceCap.Bounds = new Rectangle(padX, y, S(52), S(28));
+                    _spacingStepper.SetScale(_scale);
+                    _spacingStepper.Bounds = new Rectangle(padX + S(52), y, S(94), S(28));
+                    _lblGapCap.Font = smallCap;
+                    _lblGapCap.Bounds = new Rectangle(rightEdge - S(138), y, S(44), S(28));
+                    _gapStepper.SetScale(_scale);
+                    _gapStepper.Bounds = new Rectangle(rightEdge - S(94), y, S(94), S(28));
+                }
+                else if (isSrc)
+                {
+                    _lblSrc.Font = capFont; _lblSrc.Bounds = new Rectangle(padX, y, innerW, S(18)); y += S(22);
+                    int gap = S(9);
+                    int tileW = (innerW - gap) / 2;
+                    int tileH = S(42);
+                    for (int i = 0; i < _sourceTiles.Length; i++)
+                    {
+                        int col = i % 2, row = i / 2;
+                        int x = padX + col * (tileW + gap);
+                        int w = (col == 1) ? (rightEdge - x) : tileW;
+                        _sourceTiles[i].SetScale(_scale);
+                        _sourceTiles[i].Bounds = new Rectangle(x, y + row * (tileH + gap), w, tileH);
+                    }
+                    int rows = (_sourceTiles.Length + 1) / 2;
+                    y += rows * tileH + (rows - 1) * gap + S(16);
+                    _viewLyricsBtn.SetScale(_scale);
+                    _viewLyricsBtn.Font = ThemePalette.MakeFont(ThemePalette.UiFamily, S(13f), true);
+                    _viewLyricsBtn.Bounds = new Rectangle(padX, y, innerW, S(40));
+                }
+                else if (isSet)
+                {
+                    foreach (var b in new[] { _resetStatsBtn, _taskMgrBtn, _exitBtn })
+                    {
+                        b.SetScale(_scale);
+                        b.Font = ThemePalette.MakeFont(ThemePalette.UiFamily, S(13f), true);
+                    }
+                    _resetStatsBtn.Bounds = new Rectangle(padX, y, innerW, S(44)); y += S(56);
+                    _taskMgrBtn.Bounds = new Rectangle(padX, y, innerW, S(44)); y += S(58);
+                    _startupCheck.SetScale(_scale);
+                    _startupCheck.Bounds = new Rectangle(padX, y, innerW, S(34)); y += S(48);
+                    _exitBtn.Bounds = new Rectangle(padX, y, innerW, S(44));
+                }
+            }
+
+            Invalidate();
+        }
+
+        private int S(float px) { return (int)Math.Round(px * _scale); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            var full = new RectangleF(0, 0, Width, Height);
+
+            using (var bg = new LinearGradientBrush(full, CardBgTop, CardBgBot, 130f))
+                g.FillRectangle(bg, full);
+
+            // Atmospheric twilight landscape artwork anchored at the bottom so mountains & fireflies frame every page
+            if (_bgArt != null)
+            {
+                float imgScale = Math.Max((float)Width / _bgArt.Width, (float)Height / _bgArt.Height);
+                float drawW = _bgArt.Width * imgScale;
+                float drawH = _bgArt.Height * imgScale;
+                float drawX = (Width - drawW) * 0.5f;
+                float drawY = Height - drawH;
+                var prevInterp = g.InterpolationMode;
+                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                g.DrawImage(_bgArt, drawX, drawY, drawW, drawH);
+                g.InterpolationMode = prevInterp;
+
+                using (var veil = new SolidBrush(Color.FromArgb(54, 10, 10, 22)))
+                    g.FillRectangle(veil, full);
+            }
+
+            // Soft ambient twilight aura harmonizing with every page
+            using (var topGlow = new GraphicsPath())
+            {
+                float d = Width * 1.2f;
+                topGlow.AddEllipse(Width * 0.18f, -d * 0.56f, d, d);
+                using (var pgb = new PathGradientBrush(topGlow))
+                {
+                    Color c = _page == Page.Source ? Color.FromArgb(36, 62, 188, 138)
+                        : _page == Page.Settings ? Color.FromArgb(36, 58, 176, 224)
+                        : Color.FromArgb(40, 152, 98, 232);
+                    pgb.CenterColor = c;
+                    pgb.SurroundColors = new[] { Color.Transparent };
+                    g.FillPath(pgb, topGlow);
+                }
+            }
+
+            float stroke = Math.Max(2f, 2.2f * _scale);
+            var rect = new RectangleF(stroke / 2f + 0.5f, stroke / 2f + 0.5f, Width - stroke - 1f, Height - stroke - 1f);
+            float rad = Math.Max(4f, 20f * _scale - stroke / 2f);
+            using (var path = LiquidGlass.RoundedRect(rect, rad))
+            using (var rimBrush = new LinearGradientBrush(rect, FrameBorderTop, FrameBorderBot, 132f))
+            {
+                ColorBlend rb = new ColorBlend(4);
+                rb.Colors = new[] {
+                    Color.FromArgb(220, 232, 224, 255),
+                    Color.FromArgb(160, 152, 208, 255),
+                    Color.FromArgb(150, 178, 128, 248),
+                    Color.FromArgb(135, 118, 108, 178)
+                };
+                rb.Positions = new[] { 0f, 0.32f, 0.68f, 1f };
+                rimBrush.InterpolationColors = rb;
+                using (var border = new Pen(rimBrush, stroke))
+                    g.DrawPath(border, path);
+            }
+
+            var inner = RectangleF.Inflate(rect, -stroke * 0.72f, -stroke * 0.72f);
+            using (var innerPath = LiquidGlass.RoundedRect(inner, Math.Max(3f, rad - stroke)))
+            using (var sheen = new Pen(Color.FromArgb(44, 255, 255, 255), 1f))
+                g.DrawPath(sheen, innerPath);
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                _tips.Dispose();
+                if (_logoBitmap != null) _logoBitmap.Dispose();
+                if (_appearanceArt != null) _appearanceArt.Dispose();
+                if (_sourceArt != null) _sourceArt.Dispose();
+                if (_settingsArt != null) _settingsArt.Dispose();
+                if (_knitArt != null) _knitArt.Dispose();
+                if (_bgArt != null) _bgArt.Dispose();
+            }
+            base.Dispose(disposing);
+        }
+
+        // Intentional asymmetric capsule bar matching user mockup:
+        // Speed = rounded left cap, Both = crisp sharp rectangle, Lyrics = rounded right cap.
+        private sealed class ModeToggle : Control
+        {
+            private static readonly string[] Labels = { "Speed", "Both", "Lyrics" };
+            private int _selected = 1;
+            private int _hover = -1;
+            private float _scale = 1f;
+            internal event Action<int> SelectionChanged;
+
+            internal ModeToggle()
+            {
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor, true);
+                BackColor = Color.Transparent;
+                Cursor = Cursors.Hand;
+            }
+
+            internal void SetSelectedImmediate(int value)
+            {
+                int clamped = Math.Max(0, Math.Min(2, value));
+                if (_selected != clamped) { _selected = clamped; Invalidate(); }
+            }
+
+            internal void SetScale(float scale) { _scale = scale; Invalidate(); }
+
+            private void SegmentRects(out RectangleF r0, out RectangleF r1, out RectangleF r2)
+            {
+                float gap = 2.5f * _scale;
+                float total = Width - 2f - gap * 2f;
+                float midW = total * 0.36f;
+                float sideW = (total - midW) / 2f;
+                float h = Height - 2f;
+                r0 = new RectangleF(1f, 1f, sideW, h);
+                r1 = new RectangleF(r0.Right + gap, 1f, midW, h);
+                r2 = new RectangleF(r1.Right + gap, 1f, Width - 1f - (r1.Right + gap), h);
+            }
+
+            private static GraphicsPath LeftCap(RectangleF r)
+            {
+                float rad = Math.Min(r.Width * 0.6f, r.Height / 2f);
+                float d = rad * 2f;
+                var p = new GraphicsPath();
+                p.AddArc(r.X, r.Y, d, d, 180, 90);
+                p.AddLine(r.X + rad, r.Y, r.Right, r.Y);
+                p.AddLine(r.Right, r.Y, r.Right, r.Bottom);
+                p.AddLine(r.Right, r.Bottom, r.X + rad, r.Bottom);
+                p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+                p.CloseFigure();
+                return p;
+            }
+
+            private static GraphicsPath RightCap(RectangleF r)
+            {
+                float rad = Math.Min(r.Width * 0.6f, r.Height / 2f);
+                float d = rad * 2f;
+                var p = new GraphicsPath();
+                p.AddLine(r.X, r.Y, r.Right - rad, r.Y);
+                p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+                p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+                p.AddLine(r.Right - rad, r.Bottom, r.X, r.Bottom);
+                p.CloseFigure();
+                return p;
+            }
+
+            private int HitSegment(int x)
+            {
+                RectangleF r0, r1, r2;
+                SegmentRects(out r0, out r1, out r2);
+                if (x <= r0.Right) return 0;
+                if (x >= r2.Left) return 2;
+                return 1;
+            }
+
+            protected override void OnMouseMove(MouseEventArgs e)
+            {
+                int h = HitSegment(e.X);
+                if (h != _hover) { _hover = h; Invalidate(); }
+                base.OnMouseMove(e);
+            }
+
+            protected override void OnMouseLeave(EventArgs e)
+            {
+                if (_hover != -1) { _hover = -1; Invalidate(); }
+                base.OnMouseLeave(e);
+            }
+
+            protected override void OnMouseClick(MouseEventArgs e)
+            {
+                if (e.Button != MouseButtons.Left) return;
+                int index = HitSegment(e.X);
+                _selected = index;
+                Invalidate();
+                if (SelectionChanged != null) SelectionChanged(index);
+                base.OnMouseClick(e);
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+                RectangleF r0, r1, r2;
+                SegmentRects(out r0, out r1, out r2);
+                var rects = new[] { r0, r1, r2 };
+
+                using (var font = ThemePalette.MakeFont(ThemePalette.UiFamily, 12.5f * _scale, true))
+                using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                {
+                    for (int i = 0; i < 3; i++)
+                    {
+                        var r = rects[i];
+                        bool active = (i == _selected);
+                        bool hov = (i == _hover);
+                        GraphicsPath path;
+                        if (i == 0) path = LeftCap(r);
+                        else if (i == 2) path = RightCap(r);
+                        else { path = new GraphicsPath(); path.AddRectangle(r); }
+
+                        using (path)
+                        {
+                            Color top = active ? Color.FromArgb(248, 246, 255) : (hov ? Color.FromArgb(196, 68, 60, 108) : Color.FromArgb(172, 34, 30, 54));
+                            Color bot = active ? Color.FromArgb(218, 212, 238) : (hov ? Color.FromArgb(204, 42, 36, 72) : Color.FromArgb(194, 18, 16, 32));
+                            using (var fill = new LinearGradientBrush(r, top, bot, 115f))
+                                g.FillPath(fill, path);
+
+                            var saved = g.Save();
+                            g.SetClip(path);
+                            float domeH = Math.Max(4f, r.Height * 0.62f);
+                            using (var dome = new GraphicsPath())
+                            {
+                                dome.AddEllipse(r.X - r.Width * 0.2f, r.Y - domeH * 0.52f, r.Width * 1.4f, domeH * 1.05f);
+                                using (var gloss = new LinearGradientBrush(
+                                    new RectangleF(r.X, r.Y, r.Width, domeH * 0.55f),
+                                    Color.FromArgb(active ? 155 : (hov ? 78 : 54), Color.White),
+                                    Color.Transparent, 90f))
+                                    g.FillPath(gloss, dome);
+                            }
+                            using (var trough = new LinearGradientBrush(
+                                new RectangleF(r.X, r.Bottom - r.Height * 0.36f, r.Width, r.Height * 0.36f),
+                                Color.Transparent, Color.FromArgb(active ? 26 : 76, 6, 4, 16), 90f))
+                                g.FillRectangle(trough, r.X, r.Bottom - r.Height * 0.36f, r.Width, r.Height * 0.36f);
+                            g.Restore(saved);
+
+                            Color rimCol = active
+                                ? Color.FromArgb(255, 255, 255)
+                                : (hov ? Color.FromArgb(198, 198, 168, 255) : Color.FromArgb(118, 188, 180, 240));
+                            using (var rim = new Pen(rimCol, active ? 1.5f * _scale : 1.1f * _scale))
+                                g.DrawPath(rim, path);
+                        }
+
+                        Color fg = active ? SegActiveText : Color.FromArgb(244, 242, 252);
+                        using (var tb = new SolidBrush(fg))
+                            g.DrawString(Labels[i], font, tb, r, sf);
+                    }
+                }
+            }
+        }
+
+        // Bubbly Aero glossy button with springy hover lift & press squish
+        private sealed class AeroButton : Control
+        {
+            private readonly Color _topColor;
+            private readonly Color _botColor;
+            private readonly Color _rimColor;
+            private bool _hover, _pressed, _activeRing;
+            private float _anim, _pressAnim;
+            private float _scale = 1f;
+            private readonly Timer _timer = new Timer { Interval = 16 };
+
+            internal AeroButton(string text, Color topColor, Color botColor, Color rimColor)
+            {
+                Text = text;
+                _topColor = topColor;
+                _botColor = botColor;
+                _rimColor = rimColor;
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor, true);
+                BackColor = Color.Transparent;
+                ForeColor = Color.White;
+                Cursor = Cursors.Hand;
+                _timer.Tick += (s, e) =>
+                {
+                    float ht = _hover ? 1f : 0f;
+                    float pt = _pressed ? 1f : 0f;
+                    _anim += (ht - _anim) * 0.25f;
+                    _pressAnim += (pt - _pressAnim) * 0.35f;
+                    if (Math.Abs(ht - _anim) < 0.02f && Math.Abs(pt - _pressAnim) < 0.02f)
+                    {
+                        _anim = ht;
+                        _pressAnim = pt;
+                        _timer.Stop();
+                    }
+                    Invalidate();
+                };
+            }
+
+            internal void SetScale(float scale) { _scale = scale; Invalidate(); }
+            internal void SetActiveRing(bool active) { _activeRing = active; Invalidate(); }
+
+            protected override void OnMouseEnter(EventArgs e) { _hover = true; _timer.Start(); base.OnMouseEnter(e); }
+            protected override void OnMouseLeave(EventArgs e) { _hover = false; _pressed = false; _timer.Start(); base.OnMouseLeave(e); }
+            protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { _pressed = true; _timer.Start(); } base.OnMouseDown(e); }
+            protected override void OnMouseUp(MouseEventArgs e) { _pressed = false; _timer.Start(); base.OnMouseUp(e); }
+            protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
+            protected override void Dispose(bool disposing) { if (disposing) _timer.Dispose(); base.Dispose(disposing); }
+
+            private static Color Brighten(Color c, int delta)
+            {
+                return Color.FromArgb(c.A, Math.Max(0, Math.Min(255, c.R + delta)), Math.Max(0, Math.Min(255, c.G + delta)), Math.Max(0, Math.Min(255, c.B + delta)));
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+                float inset = 2f * _scale + _pressAnim * 1.6f * _scale - _anim * 0.6f * _scale;
+                float radius = Math.Min(13f * _scale, (Height - inset * 2f) / 2f);
+                var rect = new RectangleF(inset, inset + _pressAnim * 0.8f * _scale, Math.Max(4f, Width - inset * 2f), Math.Max(4f, Height - inset * 2f));
+
+                if (!Enabled)
+                {
+                    using (var p = LiquidGlass.RoundedRect(rect, radius))
+                    using (var f = new SolidBrush(Color.FromArgb(26, 24, 36)))
+                    using (var b = new Pen(Color.FromArgb(62, 58, 82), 1.2f))
+                    { g.FillPath(f, p); g.DrawPath(b, p); }
+                    using (var tb = new SolidBrush(Color.FromArgb(118, 114, 138)))
+                    using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter })
+                        g.DrawString(Text, Font, tb, rect, sf);
+                    return;
+                }
+
+                // Soft Aero outer glow on hover or active ring
+                if (_anim > 0.05f || _activeRing)
+                {
+                    var gr = RectangleF.Inflate(rect, 1.5f * _scale, 1.5f * _scale);
+                    using (var gp = LiquidGlass.RoundedRect(gr, radius + 1.5f * _scale))
+                    using (var pen = new Pen(Color.FromArgb(_activeRing ? 150 : (int)(92 * _anim), _rimColor), (_activeRing ? 2.6f : 2.2f) * _scale))
+                        g.DrawPath(pen, gp);
+                }
+
+                Color topCol = Brighten(_topColor, (int)(26 * _anim - 16 * _pressAnim));
+                Color botCol = Brighten(_botColor, (int)(18 * _anim - 12 * _pressAnim));
+                LiquidGlass.DrawGlassBody(g, rect, radius,
+                    Color.FromArgb(212, topCol), Color.FromArgb(228, botCol),
+                    Brighten(_rimColor, 18), Color.FromArgb(255, 214, 188, 255),
+                    false, _activeRing ? 1.1f : (0.86f + 0.24f * _anim), _scale);
+
+                if (_activeRing)
+                {
+                    using (var p = LiquidGlass.RoundedRect(rect, radius))
+                    using (var ring = new Pen(Color.FromArgb(220, 255, 240, 200), 2f * _scale))
+                        g.DrawPath(ring, p);
+                }
+
+                using (var tb = new SolidBrush(Color.White))
+                using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter })
+                    g.DrawString(Text, Font, tb, rect, sf);
+            }
+        }
+
+        // 3x3 Theme Preset Tile with live swatch preview + Aero gloss + bounce
+        private sealed class ThemeTile : Control
+        {
+            private readonly int _presetIndex;
+            private readonly Bitmap _knitArt;
+            private bool _selected, _hover, _pressed;
+            private float _anim, _scale = 1f;
+            private readonly Timer _timer = new Timer { Interval = 16 };
+
+            internal ThemeTile(string name, int presetIndex, Bitmap knitArt)
+            {
+                Text = name;
+                _presetIndex = presetIndex;
+                _knitArt = knitArt;
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor, true);
+                BackColor = Color.Transparent;
+                Cursor = Cursors.Hand;
+                _timer.Tick += (s, e) =>
+                {
+                    float target = _hover ? 1f : 0f;
+                    _anim += (target - _anim) * 0.25f;
+                    if (Math.Abs(target - _anim) < 0.02f) { _anim = target; _timer.Stop(); }
+                    Invalidate();
+                };
+            }
+
+            internal void SetScale(float scale) { _scale = scale; Invalidate(); }
+            internal void SetSelected(bool selected) { if (_selected != selected) { _selected = selected; Invalidate(); } }
+
+            protected override void OnMouseEnter(EventArgs e) { _hover = true; _timer.Start(); base.OnMouseEnter(e); }
+            protected override void OnMouseLeave(EventArgs e) { _hover = false; _pressed = false; _timer.Start(); base.OnMouseLeave(e); }
+            protected override void OnMouseDown(MouseEventArgs e) { _pressed = true; Invalidate(); base.OnMouseDown(e); }
+            protected override void OnMouseUp(MouseEventArgs e) { _pressed = false; Invalidate(); base.OnMouseUp(e); }
+            protected override void Dispose(bool disposing) { if (disposing) _timer.Dispose(); base.Dispose(disposing); }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+                var pal = ThemePalette.For(_presetIndex, false);
+                float inset = 2f * _scale + (_pressed ? 1.5f : 0f) * _scale - _anim * 0.6f * _scale;
+                float rad = 11f * _scale;
+                var rect = new RectangleF(inset, inset, Width - inset * 2f, Height - inset * 2f);
+
+                if (_selected || _anim > 0.05f)
+                {
+                    var gr = RectangleF.Inflate(rect, 1.5f * _scale, 1.5f * _scale);
+                    using (var gp = LiquidGlass.RoundedRect(gr, rad + 1.5f * _scale))
+                    using (var pen = new Pen(Color.FromArgb(_selected ? 190 : (int)(90 * _anim), _selected ? Color.FromArgb(248, 238, 214) : pal.Down), (_selected ? 2.4f : 1.8f) * _scale))
+                        g.DrawPath(pen, gp);
+                }
+
+                using (var path = LiquidGlass.RoundedRect(rect, rad))
+                {
+                    var saved = g.Save();
+                    g.SetClip(path);
+                    if (_presetIndex == 7 && _knitArt != null)
+                    {
+                        g.DrawImage(_knitArt, rect);
+                        using (var wash = new SolidBrush(Color.FromArgb(95, 255, 235, 240))) g.FillRectangle(wash, rect);
+                    }
+                    else
+                    {
+                        Color top = _presetIndex == 0 ? Color.FromArgb(22, 24, 30) : pal.CardTop;
+                        Color bot = _presetIndex == 0 ? Color.FromArgb(10, 12, 16) : pal.CardBottom;
+                        using (var fill = new LinearGradientBrush(rect, top, bot, 125f))
+                            g.FillRectangle(fill, rect);
+
+                        // Accent glow orb preview matching preset
+                        using (var orb = new GraphicsPath())
+                        {
+                            float d = rect.Height * 1.4f;
+                            orb.AddEllipse(rect.Right - d * 0.72f, rect.Y - d * 0.3f, d, d);
+                            using (var pgb = new PathGradientBrush(orb))
+                            {
+                                pgb.CenterColor = Color.FromArgb(_presetIndex == 0 ? 70 : 125, pal.Down);
+                                pgb.SurroundColors = new[] { Color.Transparent };
+                                g.FillPath(pgb, orb);
+                            }
+                        }
+
+                        if (_presetIndex == 2) // Glyph dot hint
+                        {
+                            using (var dot = new SolidBrush(Color.FromArgb(46, pal.Ink)))
+                                for (float dy = rect.Y + 6; dy < rect.Bottom; dy += 6)
+                                    for (float dx = rect.X + 6; dx < rect.Right; dx += 6)
+                                        g.FillEllipse(dot, dx, dy, 1.3f, 1.3f);
+                        }
+                    }
+
+                    // Glossy Aero top shine
+                    var dome = new RectangleF(rect.X, rect.Y, rect.Width, rect.Height * 0.45f);
+                    using (var gloss = new LinearGradientBrush(dome, Color.FromArgb(_presetIndex == 3 || _presetIndex == 7 ? 120 : 62, Color.White), Color.Transparent, 90f))
+                        g.FillRectangle(gloss, dome);
+
+                    g.Restore(saved);
+
+                    using (var rim = new Pen(_selected ? Color.White : pal.Down, Math.Max(1.3f, (_selected ? 2f : 1.3f) * _scale)))
+                        g.DrawPath(rim, path);
+                }
+
+                // Accent swatch dots top-left
+                using (var d1 = new SolidBrush(pal.Down))
+                using (var d2 = new SolidBrush(pal.Up))
+                {
+                    g.FillEllipse(d1, rect.X + 7f * _scale, rect.Y + 7f * _scale, 6f * _scale, 6f * _scale);
+                    g.FillEllipse(d2, rect.X + 15f * _scale, rect.Y + 7f * _scale, 6f * _scale, 6f * _scale);
+                }
+
+                Color labelCol = (_presetIndex == 3 || _presetIndex == 7) ? Color.FromArgb(28, 22, 34) : Color.White;
+                using (var font = ThemePalette.MakeFont(ThemePalette.UiFamily, 11f * _scale, true))
+                using (var tb = new SolidBrush(labelCol))
+                using (var sf = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Far, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter })
+                    g.DrawString(Text, font, tb, new RectangleF(rect.X + 7f * _scale, rect.Y, rect.Width - 10f * _scale, rect.Height - 5f * _scale), sf);
+            }
+        }
+
+        // Clean bubbly 2-column Source selection tile
+        private sealed class SourceTile : Control
+        {
+            private bool _selected, _hover, _pressed;
+            private float _anim, _scale = 1f;
+            private readonly Timer _timer = new Timer { Interval = 16 };
+
+            internal SourceTile(string name)
+            {
+                Text = name;
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor, true);
+                BackColor = Color.Transparent;
+                Cursor = Cursors.Hand;
+                _timer.Tick += (s, e) =>
+                {
+                    float target = _hover ? 1f : 0f;
+                    _anim += (target - _anim) * 0.25f;
+                    if (Math.Abs(target - _anim) < 0.02f) { _anim = target; _timer.Stop(); }
+                    Invalidate();
+                };
+            }
+
+            internal void SetScale(float scale) { _scale = scale; Invalidate(); }
+            internal void SetSelected(bool selected) { if (_selected != selected) { _selected = selected; Invalidate(); } }
+
+            protected override void OnMouseEnter(EventArgs e) { _hover = true; _timer.Start(); base.OnMouseEnter(e); }
+            protected override void OnMouseLeave(EventArgs e) { _hover = false; _pressed = false; _timer.Start(); base.OnMouseLeave(e); }
+            protected override void OnMouseDown(MouseEventArgs e) { _pressed = true; Invalidate(); base.OnMouseDown(e); }
+            protected override void OnMouseUp(MouseEventArgs e) { _pressed = false; Invalidate(); base.OnMouseUp(e); }
+            protected override void Dispose(bool disposing) { if (disposing) _timer.Dispose(); base.Dispose(disposing); }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+                float inset = 1.5f * _scale + (_pressed ? 1.2f : 0f) * _scale;
+                var rect = new RectangleF(inset, inset, Width - inset * 2f, Height - inset * 2f);
+                float rad = Math.Min(12f * _scale, rect.Height / 2f);
+
+                Color top = _selected ? Color.FromArgb(218, 42, 114, 94) : Color.FromArgb((int)(168 + 26 * _anim), (int)(32 + 20 * _anim), (int)(40 + 22 * _anim), (int)(54 + 22 * _anim));
+                Color bot = _selected ? Color.FromArgb(232, 20, 62, 52) : Color.FromArgb(204, 18, 22, 34);
+                LiquidGlass.DrawGlassBody(g, rect, rad, top, bot,
+                    _selected ? Color.FromArgb(134, 246, 192) : Color.FromArgb(148, 178, 232),
+                    _selected ? Color.FromArgb(110, 226, 200) : Color.FromArgb(174, 148, 224),
+                    false, _selected ? 1.08f : (0.68f + 0.25f * _anim), _scale);
+
+                float dotD = 8f * _scale;
+                float dotX = rect.X + 12f * _scale;
+                float dotY = rect.Y + (rect.Height - dotD) / 2f;
+                using (var db = new SolidBrush(_selected ? Color.FromArgb(144, 250, 200) : Color.FromArgb(108, 128, 152)))
+                    g.FillEllipse(db, dotX, dotY, dotD, dotD);
+
+                using (var font = ThemePalette.MakeFont(ThemePalette.UiFamily, 12f * _scale, _selected))
+                using (var tb = new SolidBrush(Color.White))
+                using (var sf = new StringFormat { LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter })
+                    g.DrawString(Text, font, tb, new RectangleF(dotX + dotD + 9f * _scale, rect.Y, rect.Width - (dotX + dotD + 14f * _scale), rect.Height), sf);
+            }
+        }
+
+        // Custom Liquid Glass dropdown popup replacing flat native slate ToolStripDropDown
+        private sealed class PickerPopup : Form
+        {
+            private readonly string[] _items;
+            private readonly int _selected;
+            private readonly float _scale;
+            private int _hover = -1;
+            internal event Action<int> ItemPicked;
+
+            internal PickerPopup(string[] items, int selected, int width, float scale)
+            {
+                _items = items;
+                _selected = selected;
+                _scale = scale;
+                FormBorderStyle = FormBorderStyle.None;
+                ShowInTaskbar = false;
+                StartPosition = FormStartPosition.Manual;
+                AutoScaleMode = AutoScaleMode.None;
+                TopMost = true;
+                DoubleBuffered = true;
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
+                BackColor = Color.FromArgb(16, 14, 28);
+                int pad = (int)Math.Round(6 * scale);
+                int rowH = (int)Math.Round(29 * scale);
+                int h = pad * 2 + items.Length * rowH;
+                ClientSize = new Size(width, h);
+                using (var p = LiquidGlass.RoundedRect(new RectangleF(0, 0, width, h), 14f * scale))
+                    Region = new Region(p);
+                Deactivate += (s, e) => Close();
+            }
+
+            private int HitRow(int y)
+            {
+                int pad = (int)Math.Round(6 * _scale);
+                int rowH = (int)Math.Round(29 * _scale);
+                int idx = (y - pad) / rowH;
+                return (idx >= 0 && idx < _items.Length) ? idx : -1;
+            }
+
+            protected override void OnMouseMove(MouseEventArgs e)
+            {
+                int r = HitRow(e.Y);
+                if (r != _hover) { _hover = r; Invalidate(); }
+                base.OnMouseMove(e);
+            }
+
+            protected override void OnMouseLeave(EventArgs e)
+            {
+                if (_hover != -1) { _hover = -1; Invalidate(); }
+                base.OnMouseLeave(e);
+            }
+
+            protected override void OnMouseClick(MouseEventArgs e)
+            {
+                if (e.Button != MouseButtons.Left) return;
+                int idx = HitRow(e.Y);
+                if (idx >= 0)
+                {
+                    var cb = ItemPicked;
+                    Close();
+                    if (cb != null) cb(idx);
+                }
+            }
+
+            protected override void OnKeyDown(KeyEventArgs e)
+            {
+                if (e.KeyCode == Keys.Escape) Close();
+                base.OnKeyDown(e);
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                var full = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+                LiquidGlass.DrawGlassBody(g, full, 14f * _scale,
+                    Color.FromArgb(245, 24, 21, 40), Color.FromArgb(250, 14, 13, 24),
+                    Color.FromArgb(164, 198, 255), Color.FromArgb(182, 138, 248),
+                    false, 0.96f, _scale);
+
+                int pad = (int)Math.Round(6 * _scale);
+                int rowH = (int)Math.Round(29 * _scale);
+                for (int i = 0; i < _items.Length; i++)
+                {
+                    var row = new RectangleF(pad, pad + i * rowH, Width - pad * 2, rowH);
+                    bool sel = (i == _selected);
+                    bool hov = (i == _hover);
+                    if (sel || hov)
+                    {
+                        var pill = RectangleF.Inflate(row, -1f * _scale, -1.5f * _scale);
+                        LiquidGlass.DrawGlassBody(g, pill, 9f * _scale,
+                            sel ? Color.FromArgb(190, 96, 72, 168) : Color.FromArgb(118, 66, 56, 114),
+                            sel ? Color.FromArgb(204, 54, 42, 108) : Color.FromArgb(118, 38, 32, 72),
+                            Color.FromArgb(170, 224, 255), Color.FromArgb(198, 152, 252),
+                            false, sel ? 0.92f : 0.62f, _scale);
+                    }
+                    if (sel)
+                    {
+                        float d = 6f * _scale;
+                        using (var dot = new SolidBrush(Color.FromArgb(248, 238, 214)))
+                            g.FillEllipse(dot, row.X + 10f * _scale, row.Y + (row.Height - d) / 2f, d, d);
+                    }
+                    using (var font = ThemePalette.MakeFont(ThemePalette.UiFamily, 12f * _scale, sel))
+                    using (var tb = new SolidBrush(sel ? Color.White : Color.FromArgb(228, 226, 242)))
+                    using (var sf = new StringFormat { LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
+                        g.DrawString(_items[i], font, tb, new RectangleF(row.X + (sel ? 22f : 12f) * _scale, row.Y, row.Width - 28f * _scale, row.Height), sf);
+                }
+            }
+        }
+
+        // Custom Liquid Glass pill dropdown replacing ugly native white ComboBox
+        private sealed class AeroPicker : Control
+        {
+            private string[] _items = new string[0];
+            private int _selected;
+            private bool _hover;
+            private float _scale = 1f;
+            private PickerPopup _popup;
+            internal event Action<int> SelectedIndexChanged;
+
+            internal bool HasOpenMenu { get { return _popup != null && !_popup.IsDisposed && _popup.Visible; } }
+
+            internal AeroPicker(string[] items)
+            {
+                _items = items ?? new string[0];
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor, true);
+                BackColor = Color.Transparent;
+                Cursor = Cursors.Hand;
+            }
+
+            internal void SetScale(float scale) { _scale = scale; Invalidate(); }
+            internal void SetItems(string[] items) { _items = items ?? new string[0]; Invalidate(); }
+            internal void SetSelectedIndex(int idx)
+            {
+                if (_items.Length == 0) return;
+                _selected = Math.Max(0, Math.Min(_items.Length - 1, idx));
+                Invalidate();
+            }
+
+            internal bool ContainsOpenMenu(Point screenPoint)
+            {
+                return HasOpenMenu && _popup.Bounds.Contains(screenPoint);
+            }
+
+            internal void CloseMenu()
+            {
+                if (HasOpenMenu) _popup.Close();
+            }
+
+            protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+            protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+
+            protected override void OnMouseClick(MouseEventArgs e)
+            {
+                if (e.Button != MouseButtons.Left || _items.Length == 0) return;
+                if (HasOpenMenu) { _popup.Close(); return; }
+                _popup = new PickerPopup(_items, _selected, Width, _scale);
+                _popup.ItemPicked += idx =>
+                {
+                    _selected = idx;
+                    Invalidate();
+                    if (SelectedIndexChanged != null) SelectedIndexChanged(idx);
+                };
+                Point screen = PointToScreen(new Point(0, Height + (int)Math.Round(4 * _scale)));
+                var wa = Screen.FromPoint(screen).WorkingArea;
+                if (screen.Y + _popup.Height > wa.Bottom - 6)
+                    screen.Y = PointToScreen(Point.Empty).Y - _popup.Height - (int)Math.Round(4 * _scale);
+                screen.X = Math.Max(wa.Left + 4, Math.Min(screen.X, wa.Right - _popup.Width - 4));
+                screen.Y = Math.Max(wa.Top + 4, screen.Y);
+                _popup.Location = screen;
+                var host = FindForm();
+                if (host != null) _popup.Owner = host;
+                _popup.Show();
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+                var rect = new RectangleF(1f, 1f, Width - 2f, Height - 2f);
+                float rad = Math.Min(11f * _scale, rect.Height / 2f);
+                Color top = _hover ? Color.FromArgb(206, 62, 52, 102) : Color.FromArgb(182, 36, 31, 60);
+                Color bot = _hover ? Color.FromArgb(224, 34, 28, 60) : Color.FromArgb(212, 20, 18, 36);
+                LiquidGlass.DrawGlassBody(g, rect, rad, top, bot,
+                    Color.FromArgb(174, 224, 255), Color.FromArgb(198, 152, 252),
+                    false, _hover ? 0.96f : 0.78f, _scale);
+
+                string label = (_selected >= 0 && _selected < _items.Length) ? _items[_selected] : "";
+                using (var font = ThemePalette.MakeFont(ThemePalette.UiFamily, 12f * _scale, true))
+                using (var tb = new SolidBrush(Color.White))
+                using (var sf = new StringFormat { LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
+                    g.DrawString(label, font, tb, new RectangleF(14f * _scale, rect.Y, rect.Width - 40f * _scale, rect.Height), sf);
+
+                // Clean chevron
+                float cx = rect.Right - 16f * _scale;
+                float cy = rect.Y + rect.Height / 2f;
+                using (var pen = new Pen(Color.FromArgb(236, 232, 252), Math.Max(1.6f, 1.8f * _scale)))
+                {
+                    pen.StartCap = pen.EndCap = LineCap.Round;
+                    pen.LineJoin = LineJoin.Round;
+                    g.DrawLines(pen, new[] {
+                        new PointF(cx - 4.5f * _scale, cy - 2f * _scale),
+                        new PointF(cx, cy + 2.6f * _scale),
+                        new PointF(cx + 4.5f * _scale, cy - 2f * _scale)
+                    });
+                }
+            }
+
+            protected override void Dispose(bool disposing)
+            {
+                if (disposing && _popup != null && !_popup.IsDisposed) _popup.Dispose();
+                base.Dispose(disposing);
+            }
+        }
+
+        // Custom Aero glossy pill numeric stepper (-  190  +) replacing native white NumericUpDown
+        private sealed class AeroStepper : Control
+        {
+            private readonly int _min, _max, _step;
+            private int _value;
+            private int _hoverPart = -1; // 0 = minus, 1 = plus
+            private float _scale = 1f;
+            internal event Action<int> ValueChanged;
+
+            internal int Value { get { return _value; } }
+
+            internal AeroStepper(int min, int max, int step, int value)
+            {
+                _min = min; _max = max; _step = step; _value = Math.Max(min, Math.Min(max, value));
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor, true);
+                BackColor = Color.Transparent;
+                Cursor = Cursors.Hand;
+            }
+
+            internal void SetScale(float scale) { _scale = scale; Invalidate(); }
+            internal void SetValue(int v) { _value = Math.Max(_min, Math.Min(_max, v)); Invalidate(); }
+            protected override void OnEnabledChanged(EventArgs e) { Invalidate(); base.OnEnabledChanged(e); }
+
+            private int HitPart(int x)
+            {
+                float btnW = Height * 0.92f;
+                if (x <= btnW) return 0;
+                if (x >= Width - btnW) return 1;
+                return -1;
+            }
+
+            protected override void OnMouseMove(MouseEventArgs e)
+            {
+                int p = Enabled ? HitPart(e.X) : -1;
+                if (p != _hoverPart) { _hoverPart = p; Invalidate(); }
+                base.OnMouseMove(e);
+            }
+
+            protected override void OnMouseLeave(EventArgs e) { if (_hoverPart != -1) { _hoverPart = -1; Invalidate(); } base.OnMouseLeave(e); }
+
+            protected override void OnMouseClick(MouseEventArgs e)
+            {
+                if (!Enabled || e.Button != MouseButtons.Left) return;
+                int p = HitPart(e.X);
+                int next = _value;
+                if (p == 0) next = Math.Max(_min, _value - _step);
+                else if (p == 1) next = Math.Min(_max, _value + _step);
+                if (next != _value)
+                {
+                    _value = next;
+                    Invalidate();
+                    if (ValueChanged != null) ValueChanged(_value);
+                }
+                base.OnMouseClick(e);
+            }
+
+            protected override void OnMouseWheel(MouseEventArgs e)
+            {
+                if (!Enabled) return;
+                int next = Math.Max(_min, Math.Min(_max, _value + (e.Delta > 0 ? _step : -_step)));
+                if (next != _value) { _value = next; Invalidate(); if (ValueChanged != null) ValueChanged(_value); }
+                base.OnMouseWheel(e);
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+                var rect = new RectangleF(1f, 1f, Width - 2f, Height - 2f);
+                float rad = rect.Height / 2f;
+                using (var path = LiquidGlass.RoundedRect(rect, rad))
+                {
+                    Color top = Enabled ? Color.FromArgb(40, 35, 62) : Color.FromArgb(24, 22, 34);
+                    Color bot = Enabled ? Color.FromArgb(24, 20, 38) : Color.FromArgb(18, 17, 26);
+                    using (var fill = new LinearGradientBrush(rect, top, bot, 90f)) g.FillPath(fill, path);
+
+                    var saved = g.Save();
+                    g.SetClip(path);
+                    float btnW = Height * 0.92f;
+                    if (Enabled && _hoverPart == 0)
+                        using (var h = new SolidBrush(Color.FromArgb(65, 196, 148, 255))) g.FillRectangle(h, rect.X, rect.Y, btnW, rect.Height);
+                    if (Enabled && _hoverPart == 1)
+                        using (var h = new SolidBrush(Color.FromArgb(65, 196, 148, 255))) g.FillRectangle(h, rect.Right - btnW, rect.Y, btnW, rect.Height);
+                    var dome = new RectangleF(rect.X, rect.Y, rect.Width, rect.Height * 0.45f);
+                    using (var gloss = new LinearGradientBrush(dome, Color.FromArgb(Enabled ? 52 : 20, Color.White), Color.Transparent, 90f))
+                        g.FillRectangle(gloss, dome);
+                    g.Restore(saved);
+
+                    using (var rim = new Pen(Enabled ? Color.FromArgb(132, 112, 190) : Color.FromArgb(64, 58, 86), 1.3f * _scale))
+                        g.DrawPath(rim, path);
+                }
+
+                Color fg = Enabled ? Color.White : Color.FromArgb(122, 118, 144);
+                float bw = Height * 0.92f;
+                using (var font = ThemePalette.MakeFont(ThemePalette.UiFamily, 12f * _scale, true))
+                using (var btnFont = ThemePalette.MakeFont(ThemePalette.UiFamily, 14.5f * _scale, true))
+                using (var tb = new SolidBrush(fg))
+                using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                {
+                    g.DrawString("\u2212", btnFont, tb, new RectangleF(rect.X, rect.Y - 1f, bw, rect.Height), sf);
+                    g.DrawString("+", btnFont, tb, new RectangleF(rect.Right - bw, rect.Y - 1f, bw, rect.Height), sf);
+                    g.DrawString(_value.ToString(), font, tb, new RectangleF(rect.X + bw, rect.Y, rect.Width - bw * 2f, rect.Height), sf);
+                }
+            }
+        }
+
+        // Larger 22x22 bubbly Aero checkbox with bouncy overshoot, aura, and draw-on checkmark
+        private sealed class StyledCheck : Control
+        {
+            private bool _checked;
+            private bool _hover;
+            private float _scale = 1f;
+            private float _anim;
+            private readonly Timer _timer = new Timer { Interval = 16 };
+            internal event EventHandler CheckedChanged;
+
+            internal bool Checked
+            {
+                get { return _checked; }
+                set { if (_checked != value) { _checked = value; _timer.Start(); } }
+            }
+
+            internal void SetCheckedImmediate(bool value)
+            {
+                _checked = value;
+                _anim = value ? 1f : 0f;
+                _timer.Stop();
+                Invalidate();
+            }
+
+            internal StyledCheck(string text)
+            {
+                Text = text;
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor, true);
+                BackColor = Color.Transparent;
+                ForeColor = Color.FromArgb(245, 243, 252);
+                Cursor = Cursors.Hand;
+                _timer.Tick += (s, e) =>
+                {
+                    float target = _checked ? 1f : 0f;
+                    float delta = target - _anim;
+                    if (Math.Abs(delta) < 0.03f) { _anim = target; _timer.Stop(); }
+                    else _anim += delta * 0.28f;
+                    Invalidate();
+                };
+            }
+
+            internal void SetScale(float scale) { _scale = scale; Invalidate(); }
+            protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+            protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
+            protected override void OnMouseClick(MouseEventArgs e)
+            {
+                if (e.Button != MouseButtons.Left) return;
+                _checked = !_checked;
+                _timer.Start();
+                if (CheckedChanged != null) CheckedChanged(this, EventArgs.Empty);
+                base.OnMouseClick(e);
+            }
+            protected override void Dispose(bool disposing) { if (disposing) _timer.Dispose(); base.Dispose(disposing); }
+
+            private static Color Lerp(Color a, Color b, float t)
+            {
+                t = Math.Max(0f, Math.Min(1f, t));
+                return Color.FromArgb((int)(a.A + (b.A - a.A) * t), (int)(a.R + (b.R - a.R) * t), (int)(a.G + (b.G - a.G) * t), (int)(a.B + (b.B - a.B) * t));
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+                float baseBox = 22f * _scale;
+                float bounce = (_anim > 0.02f && _anim < 0.98f) ? (float)Math.Sin(_anim * Math.PI) * 2.2f * _scale : 0f;
+                float box = baseBox + bounce;
+                float bx = 2f * _scale - bounce / 2f;
+                float by = (Height - box) / 2f;
+                var br = new RectangleF(bx, by, box, box);
+
+                if (_hover || _anim > 0.05f)
+                {
+                    var glowRect = RectangleF.Inflate(br, 2f * _scale, 2f * _scale);
+                    using (var gp = LiquidGlass.RoundedRect(glowRect, 7.5f * _scale))
+                    using (var pen = new Pen(Color.FromArgb((int)((_hover ? 95 : 54) * Math.Max(_anim, _hover ? 1f : 0f)), CheckAccent), 2f * _scale))
+                        g.DrawPath(pen, gp);
+                }
+
+                using (var path = LiquidGlass.RoundedRect(br, 6.5f * _scale))
+                {
+                    Color fillColor = Lerp(_hover ? Color.FromArgb(54, 46, 78) : Color.FromArgb(30, 26, 44), CheckCream, _anim);
+                    using (var fill = new SolidBrush(fillColor)) g.FillPath(fill, path);
+
+                    var saved = g.Save();
+                    g.SetClip(path);
+                    var dome = new RectangleF(br.X, br.Y, br.Width, br.Height * 0.45f);
+                    using (var gloss = new LinearGradientBrush(dome, Color.FromArgb((int)(70 + 30 * _anim), Color.White), Color.Transparent, 90f))
+                        g.FillRectangle(gloss, dome);
+                    g.Restore(saved);
+
+                    Color borderCol = Lerp(_hover ? CheckAccent : Color.FromArgb(214, 202, 184), CheckCream, _anim);
+                    using (var border = new Pen(borderCol, Math.Max(1.6f, 2f * _scale))) g.DrawPath(border, path);
+
+                    if (_anim > 0.08f)
+                    {
+                        var p0 = new PointF(br.X + box * 0.23f, br.Y + box * 0.52f);
+                        var p1 = new PointF(br.X + box * 0.43f, br.Y + box * 0.72f);
+                        var p2 = new PointF(br.X + box * 0.77f, br.Y + box * 0.30f);
+                        float t = Math.Min(1f, (_anim - 0.08f) / 0.92f);
+                        using (var pen = new Pen(Color.FromArgb((int)(255 * Math.Min(1f, t * 1.4f)), 24, 20, 34), Math.Max(2.1f, 2.4f * _scale)))
+                        {
+                            pen.StartCap = pen.EndCap = LineCap.Round;
+                            pen.LineJoin = LineJoin.Round;
+                            if (t <= 0.45f)
+                            {
+                                float st = t / 0.45f;
+                                g.DrawLine(pen, p0, new PointF(p0.X + (p1.X - p0.X) * st, p0.Y + (p1.Y - p0.Y) * st));
+                            }
+                            else
+                            {
+                                float st = (t - 0.45f) / 0.55f;
+                                g.DrawLine(pen, p0, p1);
+                                g.DrawLine(pen, p1, new PointF(p1.X + (p2.X - p1.X) * st, p1.Y + (p2.Y - p1.Y) * st));
+                            }
+                        }
+                    }
+                }
+
+                float tx = 2f * _scale + baseBox + 9f * _scale;
+                using (var font = ThemePalette.MakeFont(ThemePalette.UiFamily, 12.25f * _scale, true))
+                using (var tb = new SolidBrush(ForeColor))
+                using (var sf = new StringFormat { LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
+                    g.DrawString(Text, font, tb, new RectangleF(tx, 0, Width - tx, Height), sf);
+            }
+        }
+
+        // Anime nature artwork banner card — rock-solid, crisp, still (no shaking/drift)
+        private sealed class BannerCard : Control
+        {
+            private readonly Bitmap _art;
+            private readonly Color _borderLeft;
+            private readonly Color _borderRight;
+            private readonly Color _scrimLeft;
+            private readonly Color _scrimRight;
+            private bool _hover;
+            private float _hoverAmt;
+            private float _scale = 1f;
+            private readonly Timer _hoverTimer = new Timer { Interval = 16 };
+
+            internal BannerCard(string title, Bitmap art, Color borderLeft, Color borderRight, Color scrimLeft, Color scrimRight)
+            {
+                Text = title;
+                _art = art;
+                _borderLeft = borderLeft;
+                _borderRight = borderRight;
+                _scrimLeft = scrimLeft;
+                _scrimRight = scrimRight;
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor, true);
+                BackColor = Color.Transparent;
+                Cursor = Cursors.Hand;
+                _hoverTimer.Tick += (s, e) =>
+                {
+                    float target = _hover ? 1f : 0f;
+                    float d = target - _hoverAmt;
+                    if (Math.Abs(d) < 0.03f) { _hoverAmt = target; _hoverTimer.Stop(); }
+                    else _hoverAmt += d * 0.2f;
+                    Invalidate();
+                };
+            }
+
+            internal void SetScale(float scale) { _scale = scale; Invalidate(); }
+
+            protected override void OnMouseEnter(EventArgs e) { _hover = true; _hoverTimer.Start(); base.OnMouseEnter(e); }
+            protected override void OnMouseLeave(EventArgs e) { _hover = false; _hoverTimer.Start(); base.OnMouseLeave(e); }
+            protected override void Dispose(bool disposing) { if (disposing) _hoverTimer.Dispose(); base.Dispose(disposing); }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+                float stroke = Math.Max(2f, 2.2f * _scale);
+                var rect = new RectangleF(stroke / 2f, stroke / 2f, Width - stroke, Height - stroke);
+                using (var path = LiquidGlass.RoundedRect(rect, rect.Height / 2f))
+                {
+                    var state = g.Save();
+                    g.SetClip(path);
+
+                    if (_art != null)
+                    {
+                        float zoom = 1.0f + _hoverAmt * 0.03f;
+                        float drawW = rect.Width * zoom;
+                        float drawH = Math.Max(rect.Height * zoom, drawW * (_art.Height / (float)_art.Width));
+                        float ox = (drawW - rect.Width) * 0.5f;
+                        float oy = (drawH - rect.Height) * 0.5f;
+                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        g.DrawImage(_art, rect.X - ox, rect.Y - oy, drawW, drawH);
+                    }
+                    else
+                    {
+                        using (var fallback = new LinearGradientBrush(rect, _scrimLeft, _borderLeft, 10f))
+                            g.FillRectangle(fallback, rect);
+                    }
+
+                    using (var scrim = new LinearGradientBrush(rect, _scrimLeft, _scrimRight, 0f))
+                        g.FillRectangle(scrim, rect);
+
+                    if (_hoverAmt > 0.01f)
+                        using (var wash = new SolidBrush(Color.FromArgb((int)(28 * _hoverAmt), 255, 255, 255)))
+                            g.FillRectangle(wash, rect);
+
+                    using (var sheen = new LinearGradientBrush(
+                        new RectangleF(rect.X, rect.Y, rect.Width, rect.Height * 0.45f),
+                        Color.FromArgb((int)(36 + 20 * _hoverAmt), 255, 255, 255),
+                        Color.Transparent, 90f))
+                        g.FillRectangle(sheen, rect.X, rect.Y, rect.Width, rect.Height * 0.45f);
+
+                    g.Restore(state);
+
+                    Color bl = Color.FromArgb(255, Math.Min(255, (int)(_borderLeft.R + 28 * _hoverAmt)), Math.Min(255, (int)(_borderLeft.G + 28 * _hoverAmt)), Math.Min(255, (int)(_borderLeft.B + 28 * _hoverAmt)));
+                    Color br = Color.FromArgb(255, Math.Min(255, (int)(_borderRight.R + 28 * _hoverAmt)), Math.Min(255, (int)(_borderRight.G + 28 * _hoverAmt)), Math.Min(255, (int)(_borderRight.B + 28 * _hoverAmt)));
+                    using (var borderBrush = new LinearGradientBrush(rect, bl, br, 8f))
+                    using (var pen = new Pen(borderBrush, stroke))
+                        g.DrawPath(pen, path);
+                }
+
+                var textRect = new RectangleF(22f * _scale, 0, Width - 62f * _scale, Height);
+                using (var font = ThemePalette.MakeFont(ThemePalette.UiFamily, 14.5f * _scale, true))
+                using (var sf = new StringFormat { LineAlignment = StringAlignment.Center })
+                {
+                    using (var sh = new SolidBrush(Color.FromArgb(150, 8, 6, 16)))
+                        g.DrawString(Text, font, sh, new RectangleF(textRect.X, textRect.Y + 1f * _scale, textRect.Width, textRect.Height), sf);
+                    using (var tb = new SolidBrush(Color.White))
+                        g.DrawString(Text, font, tb, textRect, sf);
+                }
+
+                float ax = Width - 26f * _scale + 3f * _scale * _hoverAmt;
+                float ay = Height / 2f;
+                using (var shadow = new Pen(Color.FromArgb(140, 0, 0, 0), Math.Max(2.2f, 2.5f * _scale)))
+                using (var arrowPen = new Pen(Color.White, Math.Max(1.5f, 1.8f * _scale)))
+                {
+                    shadow.StartCap = arrowPen.StartCap = LineCap.Round;
+                    shadow.EndCap = arrowPen.EndCap = LineCap.Round;
+                    shadow.LineJoin = arrowPen.LineJoin = LineJoin.Round;
+                    g.DrawLine(shadow, ax - 5.5f * _scale, ay + 0.8f, ax + 5.5f * _scale, ay + 0.8f);
+                    g.DrawLine(arrowPen, ax - 5.5f * _scale, ay, ax + 5.5f * _scale, ay);
+                    g.DrawLine(arrowPen, ax + 1.2f * _scale, ay - 3.8f * _scale, ax + 5.5f * _scale, ay);
+                    g.DrawLine(arrowPen, ax + 1.2f * _scale, ay + 3.8f * _scale, ax + 5.5f * _scale, ay);
+                }
+            }
+        }
+
+        // Footer bar: app icon + LyricsMeter + yellow bolt ONLY when update available + version
+        private sealed class FooterBar : Control
+        {
+            private readonly Bitmap _logo;
+            private float _scale = 1f;
+            private RectangleF _boltBounds;
+            private bool _boltHover;
+            internal string VersionText = "v0.3";
+            internal string UpdateVersion;
+            internal event EventHandler BoltClicked;
+
+            internal FooterBar(Bitmap logo)
+            {
+                _logo = logo;
+                SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.SupportsTransparentBackColor, true);
+                BackColor = Color.Transparent;
+            }
+
+            internal void SetScale(float scale) { _scale = scale; Invalidate(); }
+
+            protected override void OnMouseMove(MouseEventArgs e)
+            {
+                bool hit = !string.IsNullOrEmpty(UpdateVersion) && _boltBounds.Contains(e.Location);
+                if (hit != _boltHover) { _boltHover = hit; Cursor = hit ? Cursors.Hand : Cursors.Default; Invalidate(); }
+                base.OnMouseMove(e);
+            }
+
+            protected override void OnMouseLeave(EventArgs e)
+            {
+                if (_boltHover) { _boltHover = false; Cursor = Cursors.Default; Invalidate(); }
+                base.OnMouseLeave(e);
+            }
+
+            protected override void OnMouseClick(MouseEventArgs e)
+            {
+                if (e.Button == MouseButtons.Left && !string.IsNullOrEmpty(UpdateVersion) && _boltBounds.Contains(e.Location))
+                    if (BoltClicked != null) BoltClicked(this, EventArgs.Empty);
+                base.OnMouseClick(e);
+            }
+
+            protected override void OnPaint(PaintEventArgs e)
+            {
+                var g = e.Graphics;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+
+                float iconSize = 30f * _scale;
+                float iy = (Height - iconSize) / 2f;
+                if (_logo != null)
+                {
+                    var ls = g.Save();
+                    using (var clip = LiquidGlass.RoundedRect(new RectangleF(0f, iy, iconSize, iconSize), 7f * _scale))
+                    {
+                        g.SetClip(clip);
+                        g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        g.DrawImage(_logo, 0f, iy, iconSize, iconSize);
+                    }
+                    g.Restore(ls);
+                }
+
+                float textX = iconSize + 10f * _scale;
+                SizeF nameSize;
+                using (var titleFont = ThemePalette.MakeFont(ThemePalette.UiFamily, 19f * _scale, true))
+                using (var tb = new SolidBrush(Color.White))
+                {
+                    nameSize = g.MeasureString("LyricsMeter", titleFont);
+                    g.DrawString("LyricsMeter", titleFont, tb, textX, (Height - nameSize.Height) / 2f);
+                }
+
+                if (!string.IsNullOrEmpty(UpdateVersion))
+                {
+                    float bx = textX + nameSize.Width - 1f * _scale;
+                    float by = (Height - nameSize.Height) / 2f;
+                    float bs = 18f * _scale;
+                    _boltBounds = new RectangleF(bx - 4f * _scale, by - 4f * _scale, bs + 8f * _scale, bs + 8f * _scale);
+                    if (_boltHover)
+                        using (var glow = new SolidBrush(Color.FromArgb(56, BoltYellow)))
+                            g.FillEllipse(glow, _boltBounds);
+                    var bolt = new[] {
+                        new PointF(bx + bs * 0.56f, by + bs * 0.04f),
+                        new PointF(bx + bs * 0.14f, by + bs * 0.54f),
+                        new PointF(bx + bs * 0.46f, by + bs * 0.54f),
+                        new PointF(bx + bs * 0.34f, by + bs * 0.96f),
+                        new PointF(bx + bs * 0.86f, by + bs * 0.42f),
+                        new PointF(bx + bs * 0.52f, by + bs * 0.42f)
+                    };
+                    using (var fill = new SolidBrush(_boltHover ? Color.FromArgb(255, 236, 94) : BoltYellow))
+                        g.FillPolygon(fill, bolt);
+                }
+                else
+                {
+                    _boltBounds = RectangleF.Empty;
+                }
+
+                using (var verFont = ThemePalette.MakeFont(ThemePalette.UiFamily, 12f * _scale, false))
+                using (var vb = new SolidBrush(MutedInk))
+                using (var sf = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center })
+                    g.DrawString(VersionText ?? "v0.3", verFont, vb, new RectangleF(0, 0, Width, Height), sf);
+            }
+        }
+    }
+}

@@ -1,3 +1,4 @@
+using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -32,11 +33,10 @@ namespace LyricsMeter
 
         protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e)
         {
-            Rectangle rect = new Rectangle(0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
-            using (Pen borderPen = new Pen(_theme.MenuBorder, 1f))
-            {
-                e.Graphics.DrawRectangle(borderPen, rect);
-            }
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            RectangleF rect = new RectangleF(0.5f, 0.5f, e.ToolStrip.Width - 1f, e.ToolStrip.Height - 1f);
+            using (Pen borderPen = new Pen(Color.FromArgb(145, _theme.MenuBorder), 1.2f))
+                e.Graphics.DrawRectangle(borderPen, rect.X, rect.Y, rect.Width, rect.Height);
         }
 
         protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e)
@@ -47,21 +47,24 @@ namespace LyricsMeter
             {
                 Graphics g = e.Graphics;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                Rectangle rect = new Rectangle(4, 2, e.Item.Width - 8, e.Item.Height - 4);
-                using (GraphicsPath path = LiquidGlass.RoundedRect(rect, 5))
-                using (SolidBrush brush = new SolidBrush(_theme.MenuHover))
-                {
-                    g.FillPath(brush, path);
-                }
+                RectangleF rect = new RectangleF(4, 2, e.Item.Width - 8, e.Item.Height - 4);
+                LiquidGlass.DrawGlassBody(g, rect, 7f,
+                    Color.FromArgb(92, _theme.Down), Color.FromArgb(38, _theme.Up),
+                    _theme.Down, _theme.Up, _theme.Light, 0.65f, 1f);
             }
         }
 
         protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e)
         {
-            // WinForms substitutes system gray when it draws disabled items.
-            // Status rows carry information even when they have no click action.
+            // GDI+ DrawString supports the bundled PrivateFontCollection Poppins font on every PC.
             Color ink = e.Item.Enabled ? _theme.MenuInk : _theme.MenuMuted;
-            TextRenderer.DrawText(e.Graphics, e.Text, e.TextFont, e.TextRectangle, ink, e.TextFormat);
+            e.Graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+            using (var f = ThemePalette.MakeFont(ThemePalette.UiFamily, Math.Max(11.5f, e.TextFont.SizeInPoints * 1.25f), e.TextFont.Bold))
+            using (var brush = new SolidBrush(ink))
+            using (var sf = new StringFormat { LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter })
+            {
+                e.Graphics.DrawString(e.Text, f, brush, e.TextRectangle, sf);
+            }
         }
 
         protected override void OnRenderItemCheck(ToolStripItemImageRenderEventArgs e)
