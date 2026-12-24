@@ -65,6 +65,10 @@
     <None Include="app.manifest" />
     <Compile Include="Theme.cs" />
     <Compile Include="LiquidGlass.cs" />
+    <Compile Include="VinylCard.cs" />
+    <Compile Include="RadioGlyphCard.cs" />
+    <Compile Include="CyberDiscCard.cs" />
+    <Compile Include="SunsetAnimeCard.cs" />
     <Compile Include="PopupSurface.cs" />
     <Compile Include="ThemeEditor.cs" />
     <Compile Include="SettingsPopup.cs" />

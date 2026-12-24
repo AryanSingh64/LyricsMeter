@@ -10,6 +10,7 @@ namespace LyricsMeter
     {
         internal bool ShowSpeed;
         internal bool ShowLyrics;
+        internal bool ShowTransport;
         internal bool AlwaysOnTop;
         internal bool UseBits;
         internal bool AlignLeft;
@@ -21,6 +22,7 @@ namespace LyricsMeter
         internal int PopupGap;
         internal int LyricsSource;
         internal bool StartWithWindows;
+        internal bool ReduceAnimations;
         internal bool AutoUpdate;
         internal string VersionText;
         internal string UpdateVersion;
@@ -64,7 +66,7 @@ namespace LyricsMeter
 
         // Home controls
         private readonly ModeToggle _modeToggle;
-        private readonly StyledCheck _alwaysOnTop;
+        private readonly StyledCheck _alwaysOnTop, _transport;
         private readonly StyledCheck _showInBits;
         private readonly BannerCard _appearanceCard;
         private readonly BannerCard _sourceCard;
@@ -97,6 +99,7 @@ namespace LyricsMeter
         private readonly AeroButton _resetStatsBtn;
         private readonly AeroButton _taskMgrBtn;
         private readonly StyledCheck _startupCheck;
+        private readonly StyledCheck _reduceAnimCheck;
         private readonly AeroButton _exitBtn;
 
         // Sub-page section labels
@@ -111,7 +114,7 @@ namespace LyricsMeter
 
         // Callbacks
         internal Action<bool, bool> ModeChanged;
-        internal Action<bool> AlwaysOnTopChanged;
+        internal Action<bool> AlwaysOnTopChanged, TransportChanged;
         internal Action<bool> UseBitsChanged;
         internal Action<bool> AlignLeftChanged;
         internal Action<int> ThemeChanged;
@@ -127,6 +130,7 @@ namespace LyricsMeter
         internal Action ResetStatsClicked;
         internal Action OpenTaskManagerClicked;
         internal Action StartWithWindowsClicked;
+        internal Action<bool> ReduceAnimationsChanged;
         internal Action CheckUpdatesClicked;
         internal Action<bool> AutoUpdateChanged;
         internal Action UpdateBadgeClicked;
@@ -201,6 +205,8 @@ namespace LyricsMeter
                 else ModeChanged(false, true);
             };
 
+            _transport = new StyledCheck("Taskbar playback controls");
+            _transport.CheckedChanged += (s,e) => { if (!_syncing && TransportChanged != null) TransportChanged(_transport.Checked); };
             _alwaysOnTop = new StyledCheck("Always on top");
             _alwaysOnTop.CheckedChanged += (s, e) => { if (!_syncing && AlwaysOnTopChanged != null) AlwaysOnTopChanged(_alwaysOnTop.Checked); };
             _showInBits = new StyledCheck("Show in Bits");
@@ -325,11 +331,14 @@ namespace LyricsMeter
             _startupCheck = new StyledCheck("Start with Windows");
             _startupCheck.CheckedChanged += (s, e) => { if (!_syncing && StartWithWindowsClicked != null) StartWithWindowsClicked(); };
 
+            _reduceAnimCheck = new StyledCheck("Reduce animations");
+            _reduceAnimCheck.CheckedChanged += (s, e) => { if (!_syncing && ReduceAnimationsChanged != null) ReduceAnimationsChanged(_reduceAnimCheck.Checked); };
+
             _exitBtn = new AeroButton("Exit LyricsMeter", Color.FromArgb(148, 48, 68), Color.FromArgb(80, 22, 36), Color.FromArgb(248, 132, 152));
             _exitBtn.Click += (s, e) => { Hide(); if (ExitClicked != null) ExitClicked(); };
 
             Controls.AddRange(new Control[] {
-                _modeToggle, _alwaysOnTop, _showInBits,
+                _modeToggle, _alwaysOnTop, _showInBits, _transport,
                 _appearanceCard, _sourceCard, _settingsCard, _footer,
                 _backButton, _subTitle,
                 _customizeTile, _lblPos, _posLeft, _posRight,
@@ -338,7 +347,7 @@ namespace LyricsMeter
                 _lblWidth, _autoWidthCheck, _widthStepper,
                 _lblSpace, _lblSpaceCap, _spacingStepper, _lblGapCap, _gapStepper,
                 _lblSrc, _viewLyricsBtn,
-                _resetStatsBtn, _taskMgrBtn, _startupCheck, _exitBtn
+                _resetStatsBtn, _taskMgrBtn, _startupCheck, _reduceAnimCheck, _exitBtn
             });
 
             ApplyLayout();
@@ -368,6 +377,7 @@ namespace LyricsMeter
                 else _modeToggle.SetSelectedImmediate(1);
 
                 _alwaysOnTop.SetCheckedImmediate(_state.AlwaysOnTop);
+                _transport.SetCheckedImmediate(_state.ShowTransport);
                 _showInBits.SetCheckedImmediate(_state.UseBits);
                 _posLeft.SetCheckedImmediate(_state.AlignLeft);
                 _posRight.SetCheckedImmediate(!_state.AlignLeft);
@@ -394,9 +404,15 @@ namespace LyricsMeter
                     : _state.LyricsActionText;
 
                 _startupCheck.SetCheckedImmediate(_state.StartWithWindows);
+                _reduceAnimCheck.SetCheckedImmediate(_state.ReduceAnimations);
+                _appearanceCard.ReduceAnimations = _state.ReduceAnimations;
+                _sourceCard.ReduceAnimations = _state.ReduceAnimations;
+                _settingsCard.ReduceAnimations = _state.ReduceAnimations;
+                for (int i = 0; i < _themeTiles.Length; i++) _themeTiles[i].ReduceAnimations = _state.ReduceAnimations;
+                for (int i = 0; i < _sourceTiles.Length; i++) _sourceTiles[i].ReduceAnimations = _state.ReduceAnimations;
 
                 bool hasUpdate = !string.IsNullOrEmpty(_state.UpdateVersion);
-                _footer.VersionText = _state.VersionText ?? "v0.3";
+                _footer.VersionText = _state.VersionText ?? "v0.4";
                 _footer.UpdateVersion = hasUpdate ? _state.UpdateVersion : null;
                 _footer.Invalidate();
                 _tips.SetToolTip(_footer, hasUpdate
@@ -461,10 +477,10 @@ namespace LyricsMeter
         {
             _scale = this.DeviceScale();
             int cardW = S(344);
-            int cardH = _page == Page.Home ? S(376)
-                : _page == Page.Appearance ? S(518)
+            int cardH = _page == Page.Home ? S(434)
+                : _page == Page.Appearance ? S(576)
                 : _page == Page.Source ? S(404)
-                : S(288);
+                : S(334);
             int padX = S(18);
             int innerW = cardW - padX * 2;
             int rightEdge = cardW - padX;
@@ -481,7 +497,7 @@ namespace LyricsMeter
             bool isSet = (_page == Page.Settings);
 
             _modeToggle.Visible = isHome;
-            _alwaysOnTop.Visible = isHome;
+            _alwaysOnTop.Visible = _transport.Visible = isHome;
             _showInBits.Visible = isHome;
             _appearanceCard.Visible = isHome;
             _sourceCard.Visible = isHome;
@@ -506,6 +522,7 @@ namespace LyricsMeter
             _resetStatsBtn.Visible = isSet;
             _taskMgrBtn.Visible = isSet;
             _startupCheck.Visible = isSet;
+            _reduceAnimCheck.Visible = isSet;
             _exitBtn.Visible = isSet;
 
             var capFont = ThemePalette.MakeFont(ThemePalette.UiFamily, S(11.5f), false);
@@ -513,20 +530,23 @@ namespace LyricsMeter
 
             if (isHome)
             {
-                _modeToggle.Bounds = new Rectangle(padX, S(18), innerW, S(46));
+                _modeToggle.Bounds = new Rectangle(padX, S(16), innerW, S(42));
                 _modeToggle.SetScale(_scale);
 
-                int checkY = S(76);
-                int checkH = S(30);
-                int colW = (innerW - S(12)) / 2;
-                _alwaysOnTop.Bounds = new Rectangle(padX, checkY, colW, checkH);
-                _showInBits.Bounds = new Rectangle(rightEdge - colW, checkY, colW, checkH);
+                // Clean stacked pill toggle rows inside the translucent tray
+                int rowY = S(70);
+                int rowH = S(34);
+                int rowPad = S(10);
+                _alwaysOnTop.Bounds = new Rectangle(padX + rowPad, rowY, innerW - rowPad * 2, rowH);
+                _showInBits.Bounds = new Rectangle(padX + rowPad, rowY + rowH, innerW - rowPad * 2, rowH);
+                _transport.Bounds = new Rectangle(padX + rowPad, rowY + rowH * 2, innerW - rowPad * 2, rowH);
                 _alwaysOnTop.SetScale(_scale);
                 _showInBits.SetScale(_scale);
+                _transport.SetScale(_scale);
 
-                int bannerY = S(118);
+                int bannerY = S(186);
                 int bannerH = S(54);
-                int bannerGap = S(13);
+                int bannerGap = S(11);
                 _appearanceCard.Bounds = new Rectangle(padX, bannerY, innerW, bannerH);
                 _sourceCard.Bounds = new Rectangle(padX, bannerY + bannerH + bannerGap, innerW, bannerH);
                 _settingsCard.Bounds = new Rectangle(padX, bannerY + (bannerH + bannerGap) * 2, innerW, bannerH);
@@ -534,7 +554,7 @@ namespace LyricsMeter
                 _sourceCard.SetScale(_scale);
                 _settingsCard.SetScale(_scale);
 
-                _footer.Bounds = new Rectangle(padX, cardH - S(54), innerW, S(38));
+                _footer.Bounds = new Rectangle(padX, cardH - S(48), innerW, S(36));
                 _footer.SetScale(_scale);
             }
             else
@@ -550,66 +570,66 @@ namespace LyricsMeter
 
                 if (isApp)
                 {
-                    // 3x3 Theme Preset Tile Grid — exact flush left & right edges
-                    int gap = S(8);
-                    int tileW = (innerW - gap * 2) / 3;
+                    // Tray 1: 3x3 Theme Preset Grid (matching Home's clean translucent tray style)
+                    int tPad = S(8);
+                    int gap = S(7);
+                    int gridW = innerW - tPad * 2;
+                    int tileW = (gridW - gap * 2) / 3;
                     int tileH = S(46);
+                    int gridY = y + S(10);
                     for (int i = 0; i < 8; i++)
                     {
                         int col = i % 3, row = i / 3;
-                        int x = padX + col * (tileW + gap);
-                        int w = (col == 2) ? (rightEdge - x) : tileW;
+                        int x = padX + tPad + col * (tileW + gap);
+                        int w = (col == 2) ? (rightEdge - tPad - x) : tileW;
                         _themeTiles[i].SetScale(_scale);
-                        _themeTiles[i].Bounds = new Rectangle(x, y + row * (tileH + gap), w, tileH);
+                        _themeTiles[i].Bounds = new Rectangle(x, gridY + row * (tileH + gap), w, tileH);
                     }
-                    int custX = padX + 2 * (tileW + gap);
+                    int custX = padX + tPad + 2 * (tileW + gap);
                     _customizeTile.SetScale(_scale);
-                    _customizeTile.Font = ThemePalette.MakeFont(ThemePalette.UiFamily, S(12.25f), true);
-                    _customizeTile.Bounds = new Rectangle(custX, y + 2 * (tileH + gap), rightEdge - custX, tileH);
-                    y += tileH * 3 + gap * 2 + S(12);
+                    _customizeTile.Font = ThemePalette.MakeFont(ThemePalette.UiFamily, S(12f), true);
+                    _customizeTile.Bounds = new Rectangle(custX, gridY + 2 * (tileH + gap), rightEdge - tPad - custX, tileH);
 
-                    // Taskbar position — uniform 2-column grid matching Home checkboxes
-                    int colW = (innerW - S(12)) / 2;
-                    _lblPos.Font = capFont; _lblPos.Bounds = new Rectangle(padX, y, innerW, S(16)); y += S(18);
+                    // Tray 2: Taskbar position & Text appearance
+                    int tray2Y = gridY + tileH * 3 + gap * 2 + S(20);
+                    int inX = padX + S(12);
+                    int inW = innerW - S(24);
+                    int inR = rightEdge - S(12);
+                    int colW = (inW - S(12)) / 2;
+                    _lblPos.Font = capFont; _lblPos.Bounds = new Rectangle(inX, tray2Y + S(8), inW, S(16));
                     _posLeft.SetScale(_scale); _posRight.SetScale(_scale);
-                    _posLeft.Bounds = new Rectangle(padX, y, colW, S(28));
-                    _posRight.Bounds = new Rectangle(rightEdge - colW, y, colW, S(28));
-                    y += S(34);
+                    _posLeft.Bounds = new Rectangle(inX, tray2Y + S(26), colW, S(28));
+                    _posRight.Bounds = new Rectangle(inR - colW, tray2Y + S(26), colW, S(28));
 
-                    // Text appearance — 3 equal pills flush to rightEdge
-                    _lblFonts.Font = capFont; _lblFonts.Bounds = new Rectangle(padX, y, innerW, S(16)); y += S(18);
-                    int fw = (innerW - S(16)) / 3;
+                    _lblFonts.Font = capFont; _lblFonts.Bounds = new Rectangle(inX, tray2Y + S(62), inW, S(16));
+                    int fw = (inW - S(14)) / 3;
                     foreach (var fb in new[] { _fontLyricsBtn, _fontSpeedBtn, _fontResetBtn }) { fb.SetScale(_scale); fb.Font = btnFont; }
-                    _fontLyricsBtn.Bounds = new Rectangle(padX, y, fw, S(32));
-                    _fontSpeedBtn.Bounds = new Rectangle(padX + fw + S(8), y, fw, S(32));
-                    _fontResetBtn.Bounds = new Rectangle(padX + (fw + S(8)) * 2, y, rightEdge - (padX + (fw + S(8)) * 2), S(32));
-                    y += S(40);
+                    _fontLyricsBtn.Bounds = new Rectangle(inX, tray2Y + S(82), fw, S(30));
+                    _fontSpeedBtn.Bounds = new Rectangle(inX + fw + S(7), tray2Y + S(82), fw, S(30));
+                    _fontResetBtn.Bounds = new Rectangle(inX + (fw + S(7)) * 2, tray2Y + S(82), inR - (inX + (fw + S(7)) * 2), S(30));
 
-                    // Lyric transition (custom Liquid Glass dropdown)
-                    _lblTrans.Font = capFont; _lblTrans.Bounds = new Rectangle(padX, y, innerW, S(16)); y += S(18);
+                    // Tray 3: Transition, Width & Spacing
+                    int tray3Y = tray2Y + S(132);
+                    _lblTrans.Font = capFont; _lblTrans.Bounds = new Rectangle(inX, tray3Y + S(8), inW, S(16));
                     _transPicker.SetScale(_scale);
-                    _transPicker.Bounds = new Rectangle(padX, y, innerW, S(32));
-                    y += S(40);
+                    _transPicker.Bounds = new Rectangle(inX, tray3Y + S(28), inW, S(32));
 
-                    // Lyrics width
-                    _lblWidth.Font = capFont; _lblWidth.Bounds = new Rectangle(padX, y, innerW, S(16)); y += S(18);
+                    _lblWidth.Font = capFont; _lblWidth.Bounds = new Rectangle(inX, tray3Y + S(68), inW, S(16));
                     _autoWidthCheck.SetScale(_scale);
-                    _autoWidthCheck.Bounds = new Rectangle(padX, y, innerW - S(122), S(30));
+                    _autoWidthCheck.Bounds = new Rectangle(inX, tray3Y + S(88), inW - S(116), S(30));
                     _widthStepper.SetScale(_scale);
-                    _widthStepper.Bounds = new Rectangle(rightEdge - S(112), y, S(112), S(30));
-                    y += S(36);
+                    _widthStepper.Bounds = new Rectangle(inR - S(108), tray3Y + S(88), S(108), S(30));
 
-                    // Spacing & popup gap — aligned neatly across full innerW
-                    _lblSpace.Font = capFont; _lblSpace.Bounds = new Rectangle(padX, y, innerW, S(16)); y += S(18);
-                    var smallCap = ThemePalette.MakeFont(ThemePalette.UiFamily, S(11f), false);
+                    _lblSpace.Font = capFont; _lblSpace.Bounds = new Rectangle(inX, tray3Y + S(126), inW, S(16));
+                    var smallCap = ThemePalette.MakeFont(ThemePalette.UiFamily, S(10.5f), false);
                     _lblSpaceCap.Font = smallCap;
-                    _lblSpaceCap.Bounds = new Rectangle(padX, y, S(52), S(28));
+                    _lblSpaceCap.Bounds = new Rectangle(inX, tray3Y + S(146), S(56), S(28));
                     _spacingStepper.SetScale(_scale);
-                    _spacingStepper.Bounds = new Rectangle(padX + S(52), y, S(94), S(28));
+                    _spacingStepper.Bounds = new Rectangle(inX + S(56), tray3Y + S(146), S(78), S(28));
                     _lblGapCap.Font = smallCap;
-                    _lblGapCap.Bounds = new Rectangle(rightEdge - S(138), y, S(44), S(28));
+                    _lblGapCap.Bounds = new Rectangle(inR - S(124), tray3Y + S(146), S(46), S(28));
                     _gapStepper.SetScale(_scale);
-                    _gapStepper.Bounds = new Rectangle(rightEdge - S(94), y, S(94), S(28));
+                    _gapStepper.Bounds = new Rectangle(inR - S(78), tray3Y + S(146), S(78), S(28));
                 }
                 else if (isSrc)
                 {
@@ -638,11 +658,13 @@ namespace LyricsMeter
                         b.SetScale(_scale);
                         b.Font = ThemePalette.MakeFont(ThemePalette.UiFamily, S(13f), true);
                     }
-                    _resetStatsBtn.Bounds = new Rectangle(padX, y, innerW, S(44)); y += S(56);
-                    _taskMgrBtn.Bounds = new Rectangle(padX, y, innerW, S(44)); y += S(58);
+                    _resetStatsBtn.Bounds = new Rectangle(padX, y, innerW, S(42)); y += S(52);
+                    _taskMgrBtn.Bounds = new Rectangle(padX, y, innerW, S(42)); y += S(56);
                     _startupCheck.SetScale(_scale);
-                    _startupCheck.Bounds = new Rectangle(padX, y, innerW, S(34)); y += S(48);
-                    _exitBtn.Bounds = new Rectangle(padX, y, innerW, S(44));
+                    _startupCheck.Bounds = new Rectangle(padX + S(10), y, innerW - S(20), S(34)); y += S(36);
+                    _reduceAnimCheck.SetScale(_scale);
+                    _reduceAnimCheck.Bounds = new Rectangle(padX + S(10), y, innerW - S(20), S(34)); y += S(48);
+                    _exitBtn.Bounds = new Rectangle(padX, y, innerW, S(42));
                 }
             }
 
@@ -693,29 +715,83 @@ namespace LyricsMeter
                 }
             }
 
-            float stroke = Math.Max(2f, 2.2f * _scale);
+            if (_page == Page.Home)
+            {
+                // Soft translucent tray unifying the 3 toggle rows
+                var tray = new RectangleF(S(18), S(70), Width - S(36), S(102));
+                using (var tp = LiquidGlass.RoundedRect(tray, S(14)))
+                using (var tf = new SolidBrush(Color.FromArgb(72, 16, 14, 30)))
+                using (var tr = new Pen(Color.FromArgb(52, 224, 214, 255), Math.Max(1f, _scale)))
+                {
+                    g.FillPath(tf, tp);
+                    g.DrawPath(tr, tp);
+                }
+                using (var sep = new Pen(Color.FromArgb(26, 255, 255, 255), 1f))
+                {
+                    g.DrawLine(sep, S(28), S(104), Width - S(28), S(104));
+                    g.DrawLine(sep, S(28), S(138), Width - S(28), S(138));
+                    // Subtle divider above footer
+                    g.DrawLine(sep, S(18), Height - S(55), Width - S(18), Height - S(55));
+                }
+            }
+            else if (_page == Page.Appearance)
+            {
+                int gap = S(7), tileH = S(46);
+                int tray1H = S(10) + tileH * 3 + gap * 2 + S(10);
+                var tray1 = new RectangleF(S(18), S(58), Width - S(36), tray1H);
+                int tray2Y = S(58) + tray1H + S(10);
+                var tray2 = new RectangleF(S(18), tray2Y, Width - S(36), S(122));
+                int tray3Y = tray2Y + S(122) + S(10);
+                var tray3 = new RectangleF(S(18), tray3Y, Width - S(36), S(184));
+                using (var tf = new SolidBrush(Color.FromArgb(74, 16, 14, 30)))
+                using (var tr = new Pen(Color.FromArgb(52, 224, 214, 255), Math.Max(1f, _scale)))
+                {
+                    foreach (var r in new[] { tray1, tray2, tray3 })
+                    {
+                        using (var tp = LiquidGlass.RoundedRect(r, S(14)))
+                        {
+                            g.FillPath(tf, tp);
+                            g.DrawPath(tr, tp);
+                        }
+                    }
+                }
+                using (var sep = new Pen(Color.FromArgb(24, 255, 255, 255), 1f))
+                {
+                    g.DrawLine(sep, S(30), tray2Y + S(58), Width - S(30), tray2Y + S(58));
+                    g.DrawLine(sep, S(30), tray3Y + S(64), Width - S(30), tray3Y + S(64));
+                    g.DrawLine(sep, S(30), tray3Y + S(122), Width - S(30), tray3Y + S(122));
+                }
+            }
+            else if (_page == Page.Settings)
+            {
+                var tray = new RectangleF(S(18), S(162), Width - S(36), S(74));
+                using (var tp = LiquidGlass.RoundedRect(tray, S(14)))
+                using (var tf = new SolidBrush(Color.FromArgb(72, 16, 14, 30)))
+                using (var tr = new Pen(Color.FromArgb(52, 224, 214, 255), Math.Max(1f, _scale)))
+                { g.FillPath(tf, tp); g.DrawPath(tr, tp); }
+                using (var sep = new Pen(Color.FromArgb(26, 255, 255, 255), 1f))
+                    g.DrawLine(sep, S(28), S(199), Width - S(28), S(199));
+            }
+
+            // Refined hairline glass rim instead of heavy neon border
+            float stroke = Math.Max(1f, 1.25f * _scale);
             var rect = new RectangleF(stroke / 2f + 0.5f, stroke / 2f + 0.5f, Width - stroke - 1f, Height - stroke - 1f);
             float rad = Math.Max(4f, 20f * _scale - stroke / 2f);
             using (var path = LiquidGlass.RoundedRect(rect, rad))
-            using (var rimBrush = new LinearGradientBrush(rect, FrameBorderTop, FrameBorderBot, 132f))
+            using (var rimBrush = new LinearGradientBrush(rect, Color.White, FrameBorderBot, 132f))
             {
                 ColorBlend rb = new ColorBlend(4);
                 rb.Colors = new[] {
-                    Color.FromArgb(220, 232, 224, 255),
-                    Color.FromArgb(160, 152, 208, 255),
-                    Color.FromArgb(150, 178, 128, 248),
-                    Color.FromArgb(135, 118, 108, 178)
+                    Color.FromArgb(148, 238, 232, 255),
+                    Color.FromArgb(72, 198, 214, 255),
+                    Color.FromArgb(62, 196, 164, 248),
+                    Color.FromArgb(88, 164, 152, 210)
                 };
-                rb.Positions = new[] { 0f, 0.32f, 0.68f, 1f };
+                rb.Positions = new[] { 0f, 0.34f, 0.68f, 1f };
                 rimBrush.InterpolationColors = rb;
                 using (var border = new Pen(rimBrush, stroke))
                     g.DrawPath(border, path);
             }
-
-            var inner = RectangleF.Inflate(rect, -stroke * 0.72f, -stroke * 0.72f);
-            using (var innerPath = LiquidGlass.RoundedRect(inner, Math.Max(3f, rad - stroke)))
-            using (var sheen = new Pen(Color.FromArgb(44, 255, 255, 255), 1f))
-                g.DrawPath(sheen, innerPath);
         }
 
         protected override void Dispose(bool disposing)
@@ -835,56 +911,47 @@ namespace LyricsMeter
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
-                RectangleF r0, r1, r2;
-                SegmentRects(out r0, out r1, out r2);
-                var rects = new[] { r0, r1, r2 };
+                // Unified rounded-pill glass track with a smooth pill active segment
+                var track = new RectangleF(0.5f, 0.5f, Width - 1f, Height - 1f);
+                float trackRad = track.Height * 0.5f;
+                using (var tp = LiquidGlass.RoundedRect(track, trackRad))
+                using (var tf = new LinearGradientBrush(track, Color.FromArgb(168, 24, 20, 42), Color.FromArgb(192, 16, 14, 30), 90f))
+                using (var tr = new Pen(Color.FromArgb(92, 212, 202, 255), Math.Max(1f, 1.05f * _scale)))
+                {
+                    g.FillPath(tf, tp);
+                    g.DrawPath(tr, tp);
+                }
 
-                using (var font = ThemePalette.MakeFont(ThemePalette.UiFamily, 12.5f * _scale, true))
+                float pad = 3.2f * _scale;
+                float segW = (track.Width - pad * 2f) / 3f;
+                float segH = track.Height - pad * 2f;
+
+                using (var font = ThemePalette.MakeFont(ThemePalette.UiFamily, 12f * _scale, true))
                 using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
                 {
                     for (int i = 0; i < 3; i++)
                     {
-                        var r = rects[i];
+                        var r = new RectangleF(track.X + pad + segW * i, track.Y + pad, segW, segH);
                         bool active = (i == _selected);
                         bool hov = (i == _hover);
-                        GraphicsPath path;
-                        if (i == 0) path = LeftCap(r);
-                        else if (i == 2) path = RightCap(r);
-                        else { path = new GraphicsPath(); path.AddRectangle(r); }
-
-                        using (path)
+                        if (active)
                         {
-                            Color top = active ? Color.FromArgb(248, 246, 255) : (hov ? Color.FromArgb(196, 68, 60, 108) : Color.FromArgb(172, 34, 30, 54));
-                            Color bot = active ? Color.FromArgb(218, 212, 238) : (hov ? Color.FromArgb(204, 42, 36, 72) : Color.FromArgb(194, 18, 16, 32));
-                            using (var fill = new LinearGradientBrush(r, top, bot, 115f))
-                                g.FillPath(fill, path);
-
-                            var saved = g.Save();
-                            g.SetClip(path);
-                            float domeH = Math.Max(4f, r.Height * 0.62f);
-                            using (var dome = new GraphicsPath())
+                            using (var ap = LiquidGlass.RoundedRect(r, segH * 0.5f))
+                            using (var af = new LinearGradientBrush(r, Color.FromArgb(252, 250, 255), Color.FromArgb(220, 214, 240), 90f))
+                            using (var ar = new Pen(Color.FromArgb(215, 255, 255, 255), Math.Max(1f, _scale)))
                             {
-                                dome.AddEllipse(r.X - r.Width * 0.2f, r.Y - domeH * 0.52f, r.Width * 1.4f, domeH * 1.05f);
-                                using (var gloss = new LinearGradientBrush(
-                                    new RectangleF(r.X, r.Y, r.Width, domeH * 0.55f),
-                                    Color.FromArgb(active ? 155 : (hov ? 78 : 54), Color.White),
-                                    Color.Transparent, 90f))
-                                    g.FillPath(gloss, dome);
+                                g.FillPath(af, ap);
+                                g.DrawPath(ar, ap);
                             }
-                            using (var trough = new LinearGradientBrush(
-                                new RectangleF(r.X, r.Bottom - r.Height * 0.36f, r.Width, r.Height * 0.36f),
-                                Color.Transparent, Color.FromArgb(active ? 26 : 76, 6, 4, 16), 90f))
-                                g.FillRectangle(trough, r.X, r.Bottom - r.Height * 0.36f, r.Width, r.Height * 0.36f);
-                            g.Restore(saved);
-
-                            Color rimCol = active
-                                ? Color.FromArgb(255, 255, 255)
-                                : (hov ? Color.FromArgb(198, 198, 168, 255) : Color.FromArgb(118, 188, 180, 240));
-                            using (var rim = new Pen(rimCol, active ? 1.5f * _scale : 1.1f * _scale))
-                                g.DrawPath(rim, path);
+                        }
+                        else if (hov)
+                        {
+                            using (var hp = LiquidGlass.RoundedRect(r, segH * 0.5f))
+                            using (var hf = new SolidBrush(Color.FromArgb(34, 255, 255, 255)))
+                                g.FillPath(hf, hp);
                         }
 
-                        Color fg = active ? SegActiveText : Color.FromArgb(244, 242, 252);
+                        Color fg = active ? SegActiveText : Color.FromArgb(hov ? 255 : 226, 236, 234, 250);
                         using (var tb = new SolidBrush(fg))
                             g.DrawString(Labels[i], font, tb, r, sf);
                     }
@@ -1024,8 +1091,9 @@ namespace LyricsMeter
             internal void SetScale(float scale) { _scale = scale; Invalidate(); }
             internal void SetSelected(bool selected) { if (_selected != selected) { _selected = selected; Invalidate(); } }
 
-            protected override void OnMouseEnter(EventArgs e) { _hover = true; _timer.Start(); base.OnMouseEnter(e); }
-            protected override void OnMouseLeave(EventArgs e) { _hover = false; _pressed = false; _timer.Start(); base.OnMouseLeave(e); }
+            internal bool ReduceAnimations;
+            protected override void OnMouseEnter(EventArgs e) { _hover = true; if (ReduceAnimations) { _anim = 1f; Invalidate(); } else _timer.Start(); base.OnMouseEnter(e); }
+            protected override void OnMouseLeave(EventArgs e) { _hover = false; _pressed = false; if (ReduceAnimations) { _anim = 0f; Invalidate(); } else _timer.Start(); base.OnMouseLeave(e); }
             protected override void OnMouseDown(MouseEventArgs e) { _pressed = true; Invalidate(); base.OnMouseDown(e); }
             protected override void OnMouseUp(MouseEventArgs e) { _pressed = false; Invalidate(); base.OnMouseUp(e); }
             protected override void Dispose(bool disposing) { if (disposing) _timer.Dispose(); base.Dispose(disposing); }
@@ -1037,15 +1105,15 @@ namespace LyricsMeter
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
                 var pal = ThemePalette.For(_presetIndex, false);
-                float inset = 2f * _scale + (_pressed ? 1.5f : 0f) * _scale - _anim * 0.6f * _scale;
+                float inset = 2f * _scale + (_pressed ? 1.0f : 0f) * _scale;
                 float rad = 11f * _scale;
                 var rect = new RectangleF(inset, inset, Width - inset * 2f, Height - inset * 2f);
 
                 if (_selected || _anim > 0.05f)
                 {
-                    var gr = RectangleF.Inflate(rect, 1.5f * _scale, 1.5f * _scale);
-                    using (var gp = LiquidGlass.RoundedRect(gr, rad + 1.5f * _scale))
-                    using (var pen = new Pen(Color.FromArgb(_selected ? 190 : (int)(90 * _anim), _selected ? Color.FromArgb(248, 238, 214) : pal.Down), (_selected ? 2.4f : 1.8f) * _scale))
+                    var gr = RectangleF.Inflate(rect, 1.4f * _scale, 1.4f * _scale);
+                    using (var gp = LiquidGlass.RoundedRect(gr, rad + 1.4f * _scale))
+                    using (var pen = new Pen(Color.FromArgb(_selected ? 198 : (int)(92 * _anim), _selected ? Color.FromArgb(248, 238, 214) : pal.Down), (_selected ? 2.2f : 1.6f) * _scale))
                         g.DrawPath(pen, gp);
                 }
 
@@ -1058,6 +1126,21 @@ namespace LyricsMeter
                         g.DrawImage(_knitArt, rect);
                         using (var wash = new SolidBrush(Color.FromArgb(95, 255, 235, 240))) g.FillRectangle(wash, rect);
                     }
+                    else if (_presetIndex == 6) // Anime golden-hour Sunset swatch
+                    {
+                        using (var sky = new LinearGradientBrush(rect, SunsetAnimeCard.SkyTop, SunsetAnimeCard.SkyBot, 90f))
+                        {
+                            sky.InterpolationColors = new ColorBlend
+                            {
+                                Positions = new[] { 0f, 0.5f, 1f },
+                                Colors = new[] { SunsetAnimeCard.SkyTop, SunsetAnimeCard.SkyMid, SunsetAnimeCard.SkyBot }
+                            };
+                            g.FillRectangle(sky, rect);
+                        }
+                        float sd = rect.Height * 0.62f;
+                        using (var sun = new SolidBrush(SunsetAnimeCard.SunCore))
+                            g.FillEllipse(sun, rect.Right - sd * 0.85f, rect.Y + 6f * _scale, sd, sd);
+                    }
                     else
                     {
                         Color top = _presetIndex == 0 ? Color.FromArgb(22, 24, 30) : pal.CardTop;
@@ -1065,7 +1148,6 @@ namespace LyricsMeter
                         using (var fill = new LinearGradientBrush(rect, top, bot, 125f))
                             g.FillRectangle(fill, rect);
 
-                        // Accent glow orb preview matching preset
                         using (var orb = new GraphicsPath())
                         {
                             float d = rect.Height * 1.4f;
@@ -1078,23 +1160,33 @@ namespace LyricsMeter
                             }
                         }
 
-                        if (_presetIndex == 2) // Glyph dot hint
+                        if (_presetIndex == 2) // Glyph mini radio dial strip
                         {
-                            using (var dot = new SolidBrush(Color.FromArgb(46, pal.Ink)))
-                                for (float dy = rect.Y + 6; dy < rect.Bottom; dy += 6)
-                                    for (float dx = rect.X + 6; dx < rect.Right; dx += 6)
-                                        g.FillEllipse(dot, dx, dy, 1.3f, 1.3f);
+                            var dial = new RectangleF(rect.X, rect.Bottom - 19f * _scale, rect.Width, 19f * _scale);
+                            using (var db = new SolidBrush(Color.FromArgb(228, 22, 24, 28))) g.FillRectangle(db, dial);
+                            using (var nd = new SolidBrush(RadioGlyphCard.NeedleBright)) g.FillRectangle(nd, dial.X + dial.Width * 0.62f, dial.Y + 2f, 2.2f * _scale, dial.Height - 4f);
+                        }
+                        else if (_presetIndex == 4) // Aurora mini vinyl disc
+                        {
+                            float vd = rect.Height * 0.58f;
+                            using (var vb = new SolidBrush(Color.FromArgb(220, 102, 51, 153))) g.FillEllipse(vb, rect.Right - vd * 0.78f, rect.Y + 5f * _scale, vd, vd);
+                            using (var vh = new SolidBrush(Color.White)) g.FillEllipse(vh, rect.Right - vd * 0.42f, rect.Y + 5f * _scale + vd * 0.34f, vd * 0.28f, vd * 0.28f);
+                        }
+                        else if (_presetIndex == 5) // Cyber acid-violet diagonal stripe
+                        {
+                            using (var cp = new Pen(Color.FromArgb(145, CyberDiscCard.NeonViolet), 6f * _scale))
+                                g.DrawLine(cp, rect.Right - 22f * _scale, rect.Y - 4f, rect.Right - 6f * _scale, rect.Bottom + 4f);
                         }
                     }
 
                     // Glossy Aero top shine
-                    var dome = new RectangleF(rect.X, rect.Y, rect.Width, rect.Height * 0.45f);
-                    using (var gloss = new LinearGradientBrush(dome, Color.FromArgb(_presetIndex == 3 || _presetIndex == 7 ? 120 : 62, Color.White), Color.Transparent, 90f))
+                    var dome = new RectangleF(rect.X, rect.Y, rect.Width, rect.Height * 0.42f);
+                    using (var gloss = new LinearGradientBrush(dome, Color.FromArgb(_presetIndex == 2 || _presetIndex == 3 || _presetIndex == 4 || _presetIndex == 7 ? 95 : 54, Color.White), Color.Transparent, 90f))
                         g.FillRectangle(gloss, dome);
 
                     g.Restore(saved);
 
-                    using (var rim = new Pen(_selected ? Color.White : pal.Down, Math.Max(1.3f, (_selected ? 2f : 1.3f) * _scale)))
+                    using (var rim = new Pen(_selected ? Color.White : Color.FromArgb(170, pal.Down), Math.Max(1.2f, (_selected ? 1.9f : 1.15f) * _scale)))
                         g.DrawPath(rim, path);
                 }
 
@@ -1106,11 +1198,16 @@ namespace LyricsMeter
                     g.FillEllipse(d2, rect.X + 15f * _scale, rect.Y + 7f * _scale, 6f * _scale, 6f * _scale);
                 }
 
-                Color labelCol = (_presetIndex == 3 || _presetIndex == 7) ? Color.FromArgb(28, 22, 34) : Color.White;
-                using (var font = ThemePalette.MakeFont(ThemePalette.UiFamily, 11f * _scale, true))
+                Color labelCol = (_presetIndex == 2 || _presetIndex == 3 || _presetIndex == 4 || _presetIndex == 7) ? Color.FromArgb(24, 20, 32) : Color.White;
+                using (var font = ThemePalette.MakeFont(ThemePalette.UiFamily, 10.6f * _scale, true))
                 using (var tb = new SolidBrush(labelCol))
                 using (var sf = new StringFormat { Alignment = StringAlignment.Near, LineAlignment = StringAlignment.Far, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter })
-                    g.DrawString(Text, font, tb, new RectangleF(rect.X + 7f * _scale, rect.Y, rect.Width - 10f * _scale, rect.Height - 5f * _scale), sf);
+                {
+                    if (_presetIndex == 2)
+                        g.DrawString(Text, font, Brushes.White, new RectangleF(rect.X + 8f * _scale, rect.Y, rect.Width - 12f * _scale, rect.Height - 4f * _scale), sf);
+                    else
+                        g.DrawString(Text, font, tb, new RectangleF(rect.X + 7f * _scale, rect.Y, rect.Width - 10f * _scale, rect.Height - 5f * _scale), sf);
+                }
             }
         }
 
@@ -1136,11 +1233,12 @@ namespace LyricsMeter
                 };
             }
 
+            internal bool ReduceAnimations;
             internal void SetScale(float scale) { _scale = scale; Invalidate(); }
             internal void SetSelected(bool selected) { if (_selected != selected) { _selected = selected; Invalidate(); } }
 
-            protected override void OnMouseEnter(EventArgs e) { _hover = true; _timer.Start(); base.OnMouseEnter(e); }
-            protected override void OnMouseLeave(EventArgs e) { _hover = false; _pressed = false; _timer.Start(); base.OnMouseLeave(e); }
+            protected override void OnMouseEnter(EventArgs e) { _hover = true; if (ReduceAnimations) { _anim = 1f; Invalidate(); } else _timer.Start(); base.OnMouseEnter(e); }
+            protected override void OnMouseLeave(EventArgs e) { _hover = false; _pressed = false; if (ReduceAnimations) { _anim = 0f; Invalidate(); } else _timer.Start(); base.OnMouseLeave(e); }
             protected override void OnMouseDown(MouseEventArgs e) { _pressed = true; Invalidate(); base.OnMouseDown(e); }
             protected override void OnMouseUp(MouseEventArgs e) { _pressed = false; Invalidate(); base.OnMouseUp(e); }
             protected override void Dispose(bool disposing) { if (disposing) _timer.Dispose(); base.Dispose(disposing); }
@@ -1567,66 +1665,41 @@ namespace LyricsMeter
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
-                float baseBox = 22f * _scale;
-                float bounce = (_anim > 0.02f && _anim < 0.98f) ? (float)Math.Sin(_anim * Math.PI) * 2.2f * _scale : 0f;
-                float box = baseBox + bounce;
-                float bx = 2f * _scale - bounce / 2f;
-                float by = (Height - box) / 2f;
-                var br = new RectangleF(bx, by, box, box);
+                // Sleek modern pill toggle switch aligned neatly to the right
+                bool fullRow = Width > 150f * _scale;
+                float sw = 34f * _scale, sh = 19f * _scale;
+                float sx = fullRow ? (Width - sw - 2f * _scale) : 2f * _scale;
+                float sy = (Height - sh) / 2f;
+                var pill = new RectangleF(sx, sy, sw, sh);
 
-                if (_hover || _anim > 0.05f)
+                using (var path = LiquidGlass.RoundedRect(pill, sh * 0.5f))
                 {
-                    var glowRect = RectangleF.Inflate(br, 2f * _scale, 2f * _scale);
-                    using (var gp = LiquidGlass.RoundedRect(glowRect, 7.5f * _scale))
-                    using (var pen = new Pen(Color.FromArgb((int)((_hover ? 95 : 54) * Math.Max(_anim, _hover ? 1f : 0f)), CheckAccent), 2f * _scale))
-                        g.DrawPath(pen, gp);
+                    Color offBg = _hover ? Color.FromArgb(110, 62, 54, 96) : Color.FromArgb(112, 34, 30, 56);
+                    Color onBg = Color.FromArgb(236, 190, 148, 255);
+                    using (var fill = new SolidBrush(Lerp(offBg, onBg, _anim)))
+                        g.FillPath(fill, path);
+
+                    Color rimCol = Lerp(Color.FromArgb(_hover ? 140 : 88, 214, 206, 244), Color.FromArgb(220, 248, 240, 255), _anim);
+                    using (var rim = new Pen(rimCol, Math.Max(1f, 1.05f * _scale)))
+                        g.DrawPath(rim, path);
                 }
 
-                using (var path = LiquidGlass.RoundedRect(br, 6.5f * _scale))
-                {
-                    Color fillColor = Lerp(_hover ? Color.FromArgb(54, 46, 78) : Color.FromArgb(30, 26, 44), CheckCream, _anim);
-                    using (var fill = new SolidBrush(fillColor)) g.FillPath(fill, path);
+                float thumbD = sh - 5f * _scale;
+                float travel = sw - thumbD - 5f * _scale;
+                float tx = sx + 2.5f * _scale + travel * _anim;
+                float ty = sy + 2.5f * _scale;
+                using (var shb = new SolidBrush(Color.FromArgb(56, 0, 0, 0)))
+                    g.FillEllipse(shb, tx, ty + 0.9f * _scale, thumbD, thumbD);
+                using (var tb = new SolidBrush(Lerp(Color.FromArgb(218, 214, 232), Color.White, _anim)))
+                    g.FillEllipse(tb, tx, ty, thumbD, thumbD);
 
-                    var saved = g.Save();
-                    g.SetClip(path);
-                    var dome = new RectangleF(br.X, br.Y, br.Width, br.Height * 0.45f);
-                    using (var gloss = new LinearGradientBrush(dome, Color.FromArgb((int)(70 + 30 * _anim), Color.White), Color.Transparent, 90f))
-                        g.FillRectangle(gloss, dome);
-                    g.Restore(saved);
-
-                    Color borderCol = Lerp(_hover ? CheckAccent : Color.FromArgb(214, 202, 184), CheckCream, _anim);
-                    using (var border = new Pen(borderCol, Math.Max(1.6f, 2f * _scale))) g.DrawPath(border, path);
-
-                    if (_anim > 0.08f)
-                    {
-                        var p0 = new PointF(br.X + box * 0.23f, br.Y + box * 0.52f);
-                        var p1 = new PointF(br.X + box * 0.43f, br.Y + box * 0.72f);
-                        var p2 = new PointF(br.X + box * 0.77f, br.Y + box * 0.30f);
-                        float t = Math.Min(1f, (_anim - 0.08f) / 0.92f);
-                        using (var pen = new Pen(Color.FromArgb((int)(255 * Math.Min(1f, t * 1.4f)), 24, 20, 34), Math.Max(2.1f, 2.4f * _scale)))
-                        {
-                            pen.StartCap = pen.EndCap = LineCap.Round;
-                            pen.LineJoin = LineJoin.Round;
-                            if (t <= 0.45f)
-                            {
-                                float st = t / 0.45f;
-                                g.DrawLine(pen, p0, new PointF(p0.X + (p1.X - p0.X) * st, p0.Y + (p1.Y - p0.Y) * st));
-                            }
-                            else
-                            {
-                                float st = (t - 0.45f) / 0.55f;
-                                g.DrawLine(pen, p0, p1);
-                                g.DrawLine(pen, p1, new PointF(p1.X + (p2.X - p1.X) * st, p1.Y + (p2.Y - p1.Y) * st));
-                            }
-                        }
-                    }
-                }
-
-                float tx = 2f * _scale + baseBox + 9f * _scale;
-                using (var font = ThemePalette.MakeFont(ThemePalette.UiFamily, 12.25f * _scale, true))
-                using (var tb = new SolidBrush(ForeColor))
-                using (var sf = new StringFormat { LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
-                    g.DrawString(Text, font, tb, new RectangleF(tx, 0, Width - tx, Height), sf);
+                RectangleF textRect = fullRow
+                    ? new RectangleF(2f * _scale, 0, Math.Max(10f, sx - 10f * _scale), Height)
+                    : new RectangleF(sx + sw + 8f * _scale, 0, Math.Max(10f, Width - (sx + sw + 8f * _scale)), Height);
+                using (var font = ThemePalette.MakeFont(ThemePalette.UiFamily, 12f * _scale, false))
+                using (var fb = new SolidBrush(_hover ? Color.White : ForeColor))
+                using (var sf = new StringFormat { LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter })
+                    g.DrawString(Text, font, fb, textRect, sf);
             }
         }
 
@@ -1666,8 +1739,9 @@ namespace LyricsMeter
 
             internal void SetScale(float scale) { _scale = scale; Invalidate(); }
 
-            protected override void OnMouseEnter(EventArgs e) { _hover = true; _hoverTimer.Start(); base.OnMouseEnter(e); }
-            protected override void OnMouseLeave(EventArgs e) { _hover = false; _hoverTimer.Start(); base.OnMouseLeave(e); }
+            internal bool ReduceAnimations;
+            protected override void OnMouseEnter(EventArgs e) { _hover = true; if (ReduceAnimations) { _hoverAmt = 1f; Invalidate(); } else _hoverTimer.Start(); base.OnMouseEnter(e); }
+            protected override void OnMouseLeave(EventArgs e) { _hover = false; if (ReduceAnimations) { _hoverAmt = 0f; Invalidate(); } else _hoverTimer.Start(); base.OnMouseLeave(e); }
             protected override void Dispose(bool disposing) { if (disposing) _hoverTimer.Dispose(); base.Dispose(disposing); }
 
             protected override void OnPaint(PaintEventArgs e)
@@ -1676,7 +1750,8 @@ namespace LyricsMeter
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
-                float stroke = Math.Max(2f, 2.2f * _scale);
+                // Delicate hairline translucent rim instead of harsh neon stroke
+                float stroke = Math.Max(1f, 1.15f * _scale);
                 var rect = new RectangleF(stroke / 2f, stroke / 2f, Width - stroke, Height - stroke);
                 using (var path = LiquidGlass.RoundedRect(rect, rect.Height / 2f))
                 {
@@ -1685,13 +1760,13 @@ namespace LyricsMeter
 
                     if (_art != null)
                     {
-                        float zoom = 1.0f + _hoverAmt * 0.03f;
-                        float drawW = rect.Width * zoom;
-                        float drawH = Math.Max(rect.Height * zoom, drawW * (_art.Height / (float)_art.Width));
-                        float ox = (drawW - rect.Width) * 0.5f;
-                        float oy = (drawH - rect.Height) * 0.5f;
+                        // Fixed integer-snapped framing (zero hover zoom/jitter!)
+                        float drawW = rect.Width;
+                        float drawH = Math.Max(rect.Height, drawW * (_art.Height / (float)_art.Width));
+                        int ox = (int)Math.Round(rect.X);
+                        int oy = (int)Math.Round(rect.Y - (drawH - rect.Height) * 0.5f);
                         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                        g.DrawImage(_art, rect.X - ox, rect.Y - oy, drawW, drawH);
+                        g.DrawImage(_art, new Rectangle(ox, oy, (int)Math.Ceiling(drawW), (int)Math.Ceiling(drawH)));
                     }
                     else
                     {
@@ -1703,46 +1778,50 @@ namespace LyricsMeter
                         g.FillRectangle(scrim, rect);
 
                     if (_hoverAmt > 0.01f)
-                        using (var wash = new SolidBrush(Color.FromArgb((int)(28 * _hoverAmt), 255, 255, 255)))
+                        using (var wash = new SolidBrush(Color.FromArgb((int)(24 * _hoverAmt), 255, 255, 255)))
                             g.FillRectangle(wash, rect);
 
                     using (var sheen = new LinearGradientBrush(
-                        new RectangleF(rect.X, rect.Y, rect.Width, rect.Height * 0.45f),
-                        Color.FromArgb((int)(36 + 20 * _hoverAmt), 255, 255, 255),
+                        new RectangleF(rect.X, rect.Y, rect.Width, rect.Height * 0.44f),
+                        Color.FromArgb((int)(34 + 18 * _hoverAmt), 255, 255, 255),
                         Color.Transparent, 90f))
-                        g.FillRectangle(sheen, rect.X, rect.Y, rect.Width, rect.Height * 0.45f);
+                        g.FillRectangle(sheen, rect.X, rect.Y, rect.Width, rect.Height * 0.44f);
 
                     g.Restore(state);
 
-                    Color bl = Color.FromArgb(255, Math.Min(255, (int)(_borderLeft.R + 28 * _hoverAmt)), Math.Min(255, (int)(_borderLeft.G + 28 * _hoverAmt)), Math.Min(255, (int)(_borderLeft.B + 28 * _hoverAmt)));
-                    Color br = Color.FromArgb(255, Math.Min(255, (int)(_borderRight.R + 28 * _hoverAmt)), Math.Min(255, (int)(_borderRight.G + 28 * _hoverAmt)), Math.Min(255, (int)(_borderRight.B + 28 * _hoverAmt)));
+                    Color bl = Color.FromArgb((int)(120 + 60 * _hoverAmt), _borderLeft.R, _borderLeft.G, _borderLeft.B);
+                    Color br = Color.FromArgb((int)(96 + 56 * _hoverAmt), 232, 228, 252);
                     using (var borderBrush = new LinearGradientBrush(rect, bl, br, 8f))
                     using (var pen = new Pen(borderBrush, stroke))
                         g.DrawPath(pen, path);
                 }
 
-                var textRect = new RectangleF(22f * _scale, 0, Width - 62f * _scale, Height);
-                using (var font = ThemePalette.MakeFont(ThemePalette.UiFamily, 14.5f * _scale, true))
+                var textRect = new RectangleF(22f * _scale, 0, Width - 74f * _scale, Height);
+                using (var font = ThemePalette.MakeFont(ThemePalette.UiFamily, 14f * _scale, true))
                 using (var sf = new StringFormat { LineAlignment = StringAlignment.Center })
                 {
-                    using (var sh = new SolidBrush(Color.FromArgb(150, 8, 6, 16)))
-                        g.DrawString(Text, font, sh, new RectangleF(textRect.X, textRect.Y + 1f * _scale, textRect.Width, textRect.Height), sf);
+                    using (var sh = new SolidBrush(Color.FromArgb(120, 8, 6, 16)))
+                        g.DrawString(Text, font, sh, new RectangleF(textRect.X, textRect.Y + 0.9f * _scale, textRect.Width, textRect.Height), sf);
                     using (var tb = new SolidBrush(Color.White))
                         g.DrawString(Text, font, tb, textRect, sf);
                 }
 
-                float ax = Width - 26f * _scale + 3f * _scale * _hoverAmt;
-                float ay = Height / 2f;
-                using (var shadow = new Pen(Color.FromArgb(140, 0, 0, 0), Math.Max(2.2f, 2.5f * _scale)))
-                using (var arrowPen = new Pen(Color.White, Math.Max(1.5f, 1.8f * _scale)))
+                // Frosted circular arrow badge on right (rock-steady, zero hover shift!)
+                float badgeD = 26f * _scale;
+                float bx = (float)Math.Round(Width - badgeD - 14f * _scale);
+                float by = (float)Math.Round((Height - badgeD) / 2f);
+                var badge = new RectangleF(bx, by, badgeD, badgeD);
+                using (var bb = new SolidBrush(Color.FromArgb((int)(56 + 44 * _hoverAmt), 18, 16, 30)))
+                using (var br = new Pen(Color.FromArgb((int)(96 + 64 * _hoverAmt), 255, 255, 255), Math.Max(0.9f, _scale)))
+                { g.FillEllipse(bb, badge); g.DrawEllipse(br, badge); }
+                float ax = bx + badgeD / 2f, ay = by + badgeD / 2f;
+                using (var arrowPen = new Pen(Color.White, Math.Max(1.4f, 1.6f * _scale)))
                 {
-                    shadow.StartCap = arrowPen.StartCap = LineCap.Round;
-                    shadow.EndCap = arrowPen.EndCap = LineCap.Round;
-                    shadow.LineJoin = arrowPen.LineJoin = LineJoin.Round;
-                    g.DrawLine(shadow, ax - 5.5f * _scale, ay + 0.8f, ax + 5.5f * _scale, ay + 0.8f);
-                    g.DrawLine(arrowPen, ax - 5.5f * _scale, ay, ax + 5.5f * _scale, ay);
-                    g.DrawLine(arrowPen, ax + 1.2f * _scale, ay - 3.8f * _scale, ax + 5.5f * _scale, ay);
-                    g.DrawLine(arrowPen, ax + 1.2f * _scale, ay + 3.8f * _scale, ax + 5.5f * _scale, ay);
+                    arrowPen.StartCap = arrowPen.EndCap = LineCap.Round;
+                    arrowPen.LineJoin = LineJoin.Round;
+                    g.DrawLine(arrowPen, ax - 4.2f * _scale, ay, ax + 4.2f * _scale, ay);
+                    g.DrawLine(arrowPen, ax + 0.8f * _scale, ay - 3.2f * _scale, ax + 4.2f * _scale, ay);
+                    g.DrawLine(arrowPen, ax + 0.8f * _scale, ay + 3.2f * _scale, ax + 4.2f * _scale, ay);
                 }
             }
         }
@@ -1754,7 +1833,7 @@ namespace LyricsMeter
             private float _scale = 1f;
             private RectangleF _boltBounds;
             private bool _boltHover;
-            internal string VersionText = "v0.3";
+            internal string VersionText = "v0.4";
             internal string UpdateVersion;
             internal event EventHandler BoltClicked;
 
@@ -1841,10 +1920,21 @@ namespace LyricsMeter
                     _boltBounds = RectangleF.Empty;
                 }
 
-                using (var verFont = ThemePalette.MakeFont(ThemePalette.UiFamily, 12f * _scale, false))
-                using (var vb = new SolidBrush(MutedInk))
-                using (var sf = new StringFormat { Alignment = StringAlignment.Far, LineAlignment = StringAlignment.Center })
-                    g.DrawString(VersionText ?? "v0.3", verFont, vb, new RectangleF(0, 0, Width, Height), sf);
+                // Version micro-pill badge on the right
+                string ver = VersionText ?? "v0.4";
+                using (var verFont = ThemePalette.MakeFont(ThemePalette.UiFamily, 10.5f * _scale, false))
+                {
+                    SizeF vs = g.MeasureString(ver, verFont);
+                    float vw = vs.Width + 14f * _scale, vh = 20f * _scale;
+                    var badge = new RectangleF(Width - vw, (Height - vh) / 2f, vw, vh);
+                    using (var bp = LiquidGlass.RoundedRect(badge, vh * 0.5f))
+                    using (var bf = new SolidBrush(Color.FromArgb(52, 255, 255, 255)))
+                    using (var br = new Pen(Color.FromArgb(64, 255, 255, 255), Math.Max(0.8f, _scale)))
+                    { g.FillPath(bf, bp); g.DrawPath(br, bp); }
+                    using (var vb = new SolidBrush(Color.FromArgb(230, 232, 248)))
+                    using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
+                        g.DrawString(ver, verFont, vb, badge, sf);
+                }
             }
         }
     }

@@ -17,6 +17,8 @@ namespace LyricsMeter
         [DllImport("dwmapi.dll")] private static extern int DwmSetWindowAttribute(IntPtr h, int a, ref int v, int size);
         [DllImport("dwmapi.dll")] private static extern int DwmExtendFrameIntoClientArea(IntPtr h, ref Margins margins);
         [DllImport("dwmapi.dll")] private static extern int DwmIsCompositionEnabled(out bool enabled);
+        [DllImport("dwmapi.dll")] private static extern int DwmFlush();
+        [DllImport("user32.dll")] [return:MarshalAs(UnmanagedType.Bool)] private static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint affinity);
         [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
         [DllImport("gdi32.dll")] private static extern IntPtr CreateDIBSection(IntPtr hdc, ref BitmapInfo info, uint usage, out IntPtr bits, IntPtr section, uint offset);
         [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr hdc, IntPtr o);
@@ -35,7 +37,7 @@ namespace LyricsMeter
             IntPtr memory=IntPtr.Zero;
             try
             {
-                var policy=new AccentPolicy { State=enabled?4:0, Flags=0, Color=(1<<24)|(theme.CardMid.B<<16)|(theme.CardMid.G<<8)|theme.CardMid.R };
+                var policy=new AccentPolicy { State=enabled?4:0, Flags=0, Color=theme.Preset==1?(theme.Light?unchecked((int)0x48EEF3F8):unchecked((int)0x40121924)):((1<<24)|(theme.CardMid.B<<16)|(theme.CardMid.G<<8)|theme.CardMid.R) };
                 int size=Marshal.SizeOf(policy);memory=Marshal.AllocHGlobal(size);Marshal.StructureToPtr(policy,memory,false);
                 var data=new CompositionAttribute { Attribute=19,Data=memory,Size=size };
                 return SetWindowCompositionAttribute(handle,ref data);
@@ -86,7 +88,10 @@ namespace LyricsMeter
             try { using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
                 transparency &= key == null || !Equals(key.GetValue("EnableTransparency"), 0); } catch (System.Security.SecurityException) { transparency = false; }
             bool composition;
-            bool want = theme.Material != PopupMaterial.Solid && transparency && DwmIsCompositionEnabled(out composition) == 0 && composition;
+            // True optical Liquid Glass (Preset == 1) renders its own curved
+            // Snell's-law refraction and chromatic dispersion over the live
+            // desktop backdrop, so it must NOT put a flat DWM blur slab behind it.
+            bool want = theme.Material != PopupMaterial.Solid && theme.Preset != 1 && transparency && DwmIsCompositionEnabled(out composition) == 0 && composition;
             bool enabled=false;
             if(want)
             {
@@ -111,24 +116,128 @@ namespace LyricsMeter
             return enabled;
         }
 
+        [DllImport("kernel32.dll",EntryPoint="RtlMoveMemory")] private static extern void CopyMemory(IntPtr destination,IntPtr source,UIntPtr length);
+
+        private static readonly ConditionalWeakTable<Form,LayeredPresenter> Layered=new ConditionalWeakTable<Form,LayeredPresenter>();
+        private sealed class LayeredPresenter : IDisposable
+        {
+            private IntPtr _memory,_dib,_selected,_bits;
+            private int _width,_height;
+            private bool _disposed;
+            internal LayeredPresenter(Form form) { form.Disposed+=(s,e)=>Dispose(); }
+            internal void Present(Form form,Bitmap bitmap)
+            {
+                if(_disposed||!form.IsHandleCreated||form.IsDisposed)return;
+                if(!Ensure(bitmap.Width,bitmap.Height))return;
+                var data=bitmap.LockBits(new Rectangle(Point.Empty,bitmap.Size),ImageLockMode.ReadOnly,PixelFormat.Format32bppPArgb);
+                try { CopyMemory(_bits,data.Scan0,new UIntPtr((uint)(bitmap.Width*bitmap.Height*4))); }
+                finally { bitmap.UnlockBits(data); }
+                var position=new NativePoint { X=form.Left,Y=form.Top };
+                var size=new NativeSize { Width=bitmap.Width,Height=bitmap.Height };
+                var origin=new NativePoint();
+                var blend=new Blend { Alpha=255,Format=1 };
+                UpdateLayeredWindow(form.Handle,IntPtr.Zero,ref position,ref size,_memory,ref origin,0,ref blend,2);
+            }
+            private bool Ensure(int width,int height)
+            {
+                if(_memory!=IntPtr.Zero&&_dib!=IntPtr.Zero&&_width==width&&_height==height)return true;
+                Release();
+                IntPtr screen=GetDC(IntPtr.Zero);
+                try
+                {
+                    _memory=CreateCompatibleDC(screen);
+                    var info=new BitmapInfo { Size=40,Width=width,Height=-height,Planes=1,Bits=32 };
+                    _dib=CreateDIBSection(screen,ref info,0,out _bits,IntPtr.Zero,0);
+                    if(_memory==IntPtr.Zero||_dib==IntPtr.Zero){Release();return false;}
+                    _selected=SelectObject(_memory,_dib);
+                    _width=width;_height=height;
+                    return true;
+                }
+                finally { ReleaseDC(IntPtr.Zero,screen); }
+            }
+            private void Release()
+            {
+                if(_memory!=IntPtr.Zero&&_selected!=IntPtr.Zero)SelectObject(_memory,_selected);
+                if(_dib!=IntPtr.Zero)DeleteObject(_dib);
+                if(_memory!=IntPtr.Zero)DeleteDC(_memory);
+                _memory=_dib=_selected=_bits=IntPtr.Zero;_width=_height=0;
+            }
+            public void Dispose()
+            {
+                if(_disposed)return;_disposed=true;Release();
+            }
+        }
+        /// <summary>
+        /// Captures the exact desktop region directly behind a popup form so
+        /// the optical Liquid Glass shader can refract real live content.
+        /// Temporarily excludes the popup HWND from capture (no flicker) and
+        /// immediately restores normal capture affinity for screenshots.
+        /// </summary>
+        /// <summary>
+        /// Keeps the popup excluded from screen capture while live Liquid Glass
+        /// mode is active so BitBlt reads real scrolling content behind the card
+        /// instantaneously with zero DwmFlush stalls or flicker.
+        /// </summary>
+        internal static bool SetCaptureExclusion(Form form, bool exclude)
+        {
+            if (form == null || form.IsDisposed || !form.IsHandleCreated) return false;
+            try { return SetWindowDisplayAffinity(form.Handle, exclude ? 0x11u /* WDA_EXCLUDEFROMCAPTURE */ : 0u); }
+            catch (EntryPointNotFoundException) { return false; }
+            catch (Exception) { return false; }
+        }
+
+        internal static Bitmap CaptureBehind(Form form, bool alreadyExcluded = false)
+        {
+            if (form == null || form.IsDisposed || form.Width < 2 || form.Height < 2) return null;
+            Rectangle bounds = form.Bounds;
+            bool wasVisible = form.Visible && form.IsHandleCreated;
+            IntPtr screenDc = IntPtr.Zero, memDc = IntPtr.Zero, hbmp = IntPtr.Zero, old = IntPtr.Zero;
+            bool tempExcluded = false;
+            try
+            {
+                if (wasVisible && !alreadyExcluded)
+                {
+                    try { tempExcluded = SetWindowDisplayAffinity(form.Handle, 0x11 /* WDA_EXCLUDEFROMCAPTURE */); }
+                    catch (EntryPointNotFoundException) { tempExcluded = false; }
+                    if (!tempExcluded) return null;
+                    try { DwmFlush(); } catch (Exception) { }
+                }
+                screenDc = GetDC(IntPtr.Zero);
+                if (screenDc == IntPtr.Zero) return null;
+                var bmp = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    IntPtr dstDc = g.GetHdc();
+                    try
+                    {
+                        if (!BitBlt(dstDc, 0, 0, bounds.Width, bounds.Height, screenDc, bounds.Left, bounds.Top, 0x00CC0020))
+                        {
+                            bmp.Dispose();
+                            return null;
+                        }
+                    }
+                    finally { g.ReleaseHdc(dstDc); }
+                }
+                return bmp;
+            }
+            catch (Exception) { return null; }
+            finally
+            {
+                if (old != IntPtr.Zero && memDc != IntPtr.Zero) SelectObject(memDc, old);
+                if (hbmp != IntPtr.Zero) DeleteObject(hbmp);
+                if (memDc != IntPtr.Zero) DeleteDC(memDc);
+                if (screenDc != IntPtr.Zero) ReleaseDC(IntPtr.Zero, screenDc);
+                if (tempExcluded && !form.IsDisposed && form.IsHandleCreated)
+                {
+                    try { SetWindowDisplayAffinity(form.Handle, 0); } catch (Exception) { }
+                }
+            }
+        }
+
         internal static void PresentLayered(Form form,Bitmap bitmap)
         {
             if(!form.IsHandleCreated||form.IsDisposed)return;
-            IntPtr screen=GetDC(IntPtr.Zero),memory=IntPtr.Zero,dib=IntPtr.Zero,old=IntPtr.Zero;
-            try
-            {
-                memory=CreateCompatibleDC(screen);
-                var info=new BitmapInfo { Size=40,Width=bitmap.Width,Height=-bitmap.Height,Planes=1,Bits=32 };
-                IntPtr bits;dib=CreateDIBSection(screen,ref info,0,out bits,IntPtr.Zero,0);
-                if(memory==IntPtr.Zero||dib==IntPtr.Zero)return;
-                var data=bitmap.LockBits(new Rectangle(Point.Empty,bitmap.Size),ImageLockMode.ReadOnly,PixelFormat.Format32bppPArgb);
-                try{var bytes=new byte[bitmap.Width*bitmap.Height*4];Marshal.Copy(data.Scan0,bytes,0,bytes.Length);Marshal.Copy(bytes,0,bits,bytes.Length);}
-                finally{bitmap.UnlockBits(data);}
-                old=SelectObject(memory,dib);
-                var position=new NativePoint { X=form.Left,Y=form.Top };var size=new NativeSize { Width=bitmap.Width,Height=bitmap.Height };var origin=new NativePoint();var blend=new Blend { Alpha=255,Format=1 };
-                UpdateLayeredWindow(form.Handle,IntPtr.Zero,ref position,ref size,memory,ref origin,0,ref blend,2);
-            }
-            finally { if(old!=IntPtr.Zero)SelectObject(memory,old);if(dib!=IntPtr.Zero)DeleteObject(dib);if(memory!=IntPtr.Zero)DeleteDC(memory);ReleaseDC(IntPtr.Zero,screen); }
+            Layered.GetValue(form,f=>new LayeredPresenter(f)).Present(form,bitmap);
         }
 
         internal static float DeviceScale(this Control control) { using (var g = control.CreateGraphics()) return Math.Max(1, g.DpiX / 96f); }
@@ -192,11 +301,20 @@ namespace LyricsMeter
             {
                 if (p.Material == PopupMaterial.Glass && !SystemInformation.HighContrast)
                 {
+                    if (p.Preset == 1)
+                    {
+                        // Layered frosted & clear Liquid Glass: pairs with the
+                        // native compositor acrylic blur behind the HWND (or a
+                        // richer frosted fallback when blur is unavailable).
+                        LiquidGlass.DrawFrostedGlass(g, rect, p.Radius * s,
+                            p.CardTop, p.CardBottom, p.Down, p.Up, p.Light, backdrop, s);
+                        return;
+                    }
                     int alpha = backdrop ? (int)(p.SurfaceOpacity * 2.15) : 238;
-                    Color top = Color.FromArgb(Math.Min(255, alpha + 18), p.CardTop);
-                    Color bot = Color.FromArgb(Math.Min(255, alpha + 26), p.CardBottom);
+                    Color topTint = Color.FromArgb(Math.Min(255, alpha + 18), p.CardTop);
+                    Color botTint = Color.FromArgb(Math.Min(255, alpha + 26), p.CardBottom);
                     LiquidGlass.DrawGlassBody(g, rect, p.Preset == 5 ? 4f * s : p.Radius * s,
-                        top, bot, p.Down, p.Up, p.Light, backdrop ? 1.1f : 0.95f, s);
+                        topTint, botTint, p.Down, p.Up, p.Light, backdrop ? 1.1f : 0.95f, s);
                     return;
                 }
                 int solidAlpha = backdrop ? (int)(p.SurfaceOpacity*2.55) : 255;

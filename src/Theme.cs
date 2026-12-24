@@ -32,18 +32,18 @@ namespace LyricsMeter
         internal static ThemePalette For(int index, bool systemLight, CustomTheme custom)
         {
             int preset = index == 8 ? Math.Max(0, Math.Min(7, (custom ?? new CustomTheme()).BasePreset)) : Math.Max(0, Math.Min(7, index));
-            var p = new ThemePalette { Preset = preset, Light = preset == 3 || preset == 7,
+            var p = new ThemePalette { Preset = preset, Light = preset == 2 || preset == 3 || preset == 4 || preset == 7,
                 Layout = PopupLayout.Sidecar, Material = PopupMaterial.Solid, Radius = 13, SurfaceOpacity = 100,
                 TextFamily = UiFamily, TitleFamily = UiFamily, NumberFamily = UiFamily };
             string surface = "08090B", down = "A8C7FA", up = "A1D5C5";
             if(preset==0){p.Layout=PopupLayout.Classic;p.Radius=11;}
             switch (preset)
             {
-                case 1: surface = "141D2B"; down = "D6F4FF"; up = "C7FFE9"; p.Material = PopupMaterial.Glass; p.Radius = 26; p.SurfaceOpacity = 62; break;
-                case 2: surface = "191B19"; down = "FF704D"; up = "D3D8CB"; p.Layout = PopupLayout.Console; p.Radius = 5; p.Glyph = true; p.NumberFamily = p.TitleFamily = TechFamily; break;
-                case 3: surface = "F4F1E9"; down = "28525A"; up = "8D582F"; p.Layout = PopupLayout.Editorial; p.Radius = 10; p.NumberFamily = p.TitleFamily = UiFamily; break;
-                case 4: surface = "202B43"; down = "8DF3DA"; up = "C2A9FF"; p.Layout = PopupLayout.Stacked; p.Material = PopupMaterial.Solid; p.Radius = 22; p.SurfaceOpacity = 76; break;
-                case 5: surface = "171D1B"; down = "D6F66F"; up = "A4BAFF"; p.Layout = PopupLayout.Deck; p.Radius = 3; p.NumberFamily = p.TitleFamily = TechFamily; break;
+                case 1: surface = "182334"; down = "CBE6FF"; up = "D4DEFF"; p.Material = PopupMaterial.Glass; p.Radius = 26; p.SurfaceOpacity = 62; break;
+                case 2: surface = "F5F6F8"; down = "E11D1D"; up = "181A1D"; p.Layout = PopupLayout.Console; p.Radius = 32; p.Glyph = true; p.Light = true; p.NumberFamily = p.TitleFamily = UiFamily; break;
+                case 3: surface = "F4F1E9"; down = "28525A"; up = "8D582F"; p.Layout = PopupLayout.Editorial; p.Material = PopupMaterial.Frost; p.Radius = 26; p.NumberFamily = p.TitleFamily = UiFamily; break;
+                case 4: surface = "FFFFFF"; down = "663399"; up = "9370DB"; p.Layout = PopupLayout.Stacked; p.Material = PopupMaterial.Solid; p.Light = true; p.Radius = 16; p.SurfaceOpacity = 100; break;
+                case 5: surface = "140F28"; down = "A68DF0"; up = "E6DEFF"; p.Layout = PopupLayout.Deck; p.Radius = 12; p.NumberFamily = p.TitleFamily = TechFamily; break;
                 case 6: surface = "482D2E"; down = "FFC69E"; up = "F9D9C8"; p.Layout = PopupLayout.Poster; p.Material = PopupMaterial.Solid; p.Radius = 18; p.SurfaceOpacity = 84; p.TitleFamily = p.NumberFamily = UiFamily; break;
                 case 7: surface = "F0DAE0"; down = "862F4B"; up = "5C3F31"; p.Layout = PopupLayout.Editorial; p.Radius = 23; p.TitleFamily = p.NumberFamily = UiFamily; break;
             }
@@ -62,14 +62,14 @@ namespace LyricsMeter
             }
             else { p.Down = Hex(down); p.Up = Hex(up); }
             p.CardMid = Hex(surface);
-            bool originalLight = preset == 3 || preset == 7;
+            bool originalLight = preset == 2 || preset == 3 || preset == 4 || preset == 7;
             if (p.Light != originalLight) p.CardMid = p.Light ? Hex("F2F4F7") : Hex("252B32");
             if (preset == 0 && p.Light && index != 8) { p.Down = Hex("36669A"); p.Up = Hex("397963"); }
-            p.Ink = p.Light ? Hex(preset == 7 ? "553B43" : "263C38") : Hex("F4F6F8");
-            p.Muted = p.Light ? Hex(preset == 7 ? "85666F" : "65776F") : Hex("AEBACA");
+            p.Ink = p.Light ? Hex(preset == 7 ? "553B43" : preset == 4 ? "18181B" : "263C38") : Hex("F4F6F8");
+            p.Muted = p.Light ? Hex(preset == 7 ? "85666F" : preset == 4 ? "52525B" : "65776F") : Hex("AEBACA");
             if (p.Material == PopupMaterial.Glass && !p.Light) p.Muted = Hex("EEF3F8");
-            p.CardTop = Mix(p.CardMid, p.Down, preset == 4 ? .11 : .025, 255);
-            p.CardBottom = Mix(p.CardMid, p.Up, preset == 4 ? .10 : .015, 255); p.CardDeep = p.CardBottom;
+            p.CardTop = Mix(p.CardMid, p.Down, preset == 4 ? .11 : preset == 1 ? .19 : .025, 255);
+            p.CardBottom = Mix(p.CardMid, p.Up, preset == 4 ? .10 : preset == 1 ? .15 : .015, 255); p.CardDeep = p.CardBottom;
             p.RimTop = Color.FromArgb(p.Material == PopupMaterial.Glass ? 150 : 30, p.Light ? Color.White : Hex("D6E3E8"));
             p.RimBottom = Color.FromArgb(p.Material == PopupMaterial.Glass ? 75 : 30, p.Down);
             p.Sheen = Color.FromArgb(p.Material == PopupMaterial.Glass ? 48 : 5, Color.White); p.Glow = Color.FromArgb(preset == 4 ? 40 : 6, p.Down);
@@ -87,6 +87,22 @@ namespace LyricsMeter
             p.Muted=Readable(p.Muted,p.CardMid,4.5);
             p.Down=Readable(p.Down,p.CardMid,4.5);p.Up=Readable(p.Up,p.CardMid,4.5);
             p.MenuInk=p.Ink;p.MenuMuted=p.Muted;
+            return p;
+        }
+
+        internal ThemePalette NordicDark()
+        {
+            var p=(ThemePalette)MemberwiseClone();
+            p.Light=false;
+            p.CardTop=Hex("343C42");p.CardMid=Hex("20262B");p.CardBottom=Hex("121619");p.CardDeep=Hex("0A0D0F");
+            p.Ink=Hex("F6F8F9");p.Muted=Hex("B6C1C5");
+            p.Down=Hex("C7ECEF");p.Up=Hex("EAC6A4");
+            p.Material=PopupMaterial.Solid;p.SurfaceOpacity=92;p.Radius=30f;
+            p.RimTop=Color.FromArgb(120,255,255,255);p.RimBottom=Color.FromArgb(34,255,255,255);
+            p.Sheen=Color.FromArgb(26,255,255,255);p.Glow=Color.FromArgb(22,p.Down);
+            p.Divider=Color.FromArgb(34,p.Ink);
+            p.MenuBack=p.CardMid;p.MenuInk=p.Ink;p.MenuMuted=p.Muted;
+            p.MenuBorder=Color.FromArgb(150,80,90,96);p.MenuHover=Color.FromArgb(255,50,60,66);
             return p;
         }
 

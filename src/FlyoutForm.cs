@@ -10,7 +10,12 @@ namespace LyricsMeter
     public class FlyoutForm : Form
     {
         private ThemePalette _theme = ThemePalette.For(0, false);
+        private ThemePalette _skin;
         private Bitmap _backBuffer;
+        private Bitmap _glassBackdrop;
+        private bool _externalBackdrop;
+        private bool _reduceAnimations;
+        private Point _glassBackdropLoc = new Point(int.MinValue, int.MinValue);
         private bool _backdrop;
         private float _dpiScale = 1;
         private double _down, _up, _peakDown, _peakUp;
@@ -19,209 +24,489 @@ namespace LyricsMeter
         private double[] _downHistory = new double[0], _upHistory = new double[0];
         private int _head;
 
+        private ThemePalette P { get { return _skin ?? _theme; } }
+
         public FlyoutForm()
         {
+            _skin = _theme;
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
             AutoScaleMode = AutoScaleMode.None; TopMost = true; BackColor = Color.Black;
             AccessibleName = "Network speeds"; UpdateMetrics();
-            VisibleChanged+=(s,e)=>{if(Visible)DrawFrame();};
+            VisibleChanged += (s, e) => { if (Visible) DrawFrame(); };
         }
         protected override CreateParams CreateParams
-        { get { var cp=base.CreateParams; cp.Style=unchecked((int)0x84000000); cp.ExStyle|=0x08080088;return cp; } }
+        { get { var cp = base.CreateParams; cp.Style = unchecked((int)0x84000000); cp.ExStyle |= 0x08080088; return cp; } }
         protected override bool ShowWithoutActivation { get { return true; } }
-        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); _backdrop=PopupSurface.Configure(this,_theme); }
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); _backdrop = PopupSurface.Configure(this, P); }
         protected override void WndProc(ref Message m)
         {
             base.WndProc(ref m);
-            if(m.Msg==0x31E) { _backdrop=PopupSurface.Configure(this,_theme); DrawFrame(); }
-            if(m.Msg==0x2E0) { UpdateMetrics(); DrawFrame(); }
+            if (m.Msg == 0x31E) { _backdrop = PopupSurface.Configure(this, P); DrawFrame(); }
+            if (m.Msg == 0x2E0) { UpdateMetrics(); DrawFrame(); }
+        }
+        private static bool IsNordicNetwork(ThemePalette theme)
+        {
+            return theme != null && theme.Preset == 3 && theme.Layout == PopupLayout.Editorial;
+        }
+        private static bool LoadVinylDarkPref()
+        {
+            try
+            {
+                using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\LyricsMeter"))
+                    if (key != null) return Convert.ToInt32(key.GetValue("VinylDark", 0)) != 0;
+            }
+            catch { }
+            return false;
+        }
+        internal void SetReduceAnimations(bool reduce)
+        {
+            if (_reduceAnimations == reduce) return;
+            _reduceAnimations = reduce;
+            if (reduce && !_externalBackdrop && _glassBackdrop != null)
+            {
+                _glassBackdrop.Dispose();
+                _glassBackdrop = null;
+            }
+            DrawFrame();
+        }
+        internal void SetPreviewBackdrop(Bitmap backdrop)
+        {
+            var prev = _glassBackdrop;
+            _glassBackdrop = backdrop == null ? null : new Bitmap(backdrop);
+            _externalBackdrop = backdrop != null;
+            _glassBackdropLoc = Location;
+            if (prev != null) prev.Dispose();
+            DrawFrame();
         }
         internal void ApplyTheme(ThemePalette theme)
         {
-            if(theme==null)return; _theme=theme; UpdateMetrics();_backdrop=PopupSurface.Configure(this,_theme);DrawFrame();
+            if (theme == null) return;
+            _theme = theme;
+            _skin = IsNordicNetwork(theme) ? theme.NordicDark() : theme;
+            UpdateMetrics(); _backdrop = PopupSurface.Configure(this, P); DrawFrame();
         }
         private void UpdateMetrics()
         {
-            _dpiScale=this.DeviceScale();
-            int height=_theme.Layout==PopupLayout.Classic?142:_theme.Compact?172:192;
-            if(!_theme.ShowGraph)height-=48;
-            ClientSize=new Size((int)Math.Ceiling((_theme.Layout==PopupLayout.Classic?244:262)*_dpiScale),(int)Math.Ceiling(height*_dpiScale));
-            if(_backBuffer!=null)_backBuffer.Dispose();
-            _backBuffer=new Bitmap(Width,Height,PixelFormat.Format32bppPArgb);
-            if(IsHandleCreated)_backdrop=PopupSurface.Configure(this,_theme);
+            _dpiScale = this.DeviceScale();
+            bool classic = _theme.Layout == PopupLayout.Classic;
+            bool bespoke = _theme.Preset == 2 || _theme.Preset == 5 || _theme.Preset == 6;
+            int wLog = classic ? 244 : bespoke ? 248 : 236;
+            int hLog = classic ? (_theme.ShowGraph ? 142 : 94) : (_theme.ShowGraph ? 156 : 118);
+            ClientSize = new Size((int)Math.Ceiling(wLog * _dpiScale), (int)Math.Ceiling(hLog * _dpiScale));
+            if (_backBuffer != null) _backBuffer.Dispose();
+            _backBuffer = new Bitmap(Width, Height, PixelFormat.Format32bppPArgb);
+            if (IsHandleCreated) _backdrop = PopupSurface.Configure(this, P);
         }
-        public void PositionAboveWidget(Rectangle widgetBounds,int gap)
+        public void PositionAboveWidget(Rectangle widgetBounds, int gap)
         {
-            var wa=Screen.FromRectangle(widgetBounds).WorkingArea;
-            int x=Math.Max(wa.Left,Math.Min(widgetBounds.Left,wa.Right-Width)), y=widgetBounds.Top-Height-gap;
-            if(y<wa.Top+8)y=widgetBounds.Bottom+gap;
-            Location=new Point(x,Math.Max(wa.Top,Math.Min(y,wa.Bottom-Height)));
+            var wa = Screen.FromRectangle(widgetBounds).WorkingArea;
+            int x = Math.Max(wa.Left, Math.Min(widgetBounds.Left, wa.Right - Width)), y = widgetBounds.Top - Height - gap;
+            if (y < wa.Top + 8) y = widgetBounds.Bottom + gap;
+            Location = new Point(x, Math.Max(wa.Top, Math.Min(y, wa.Bottom - Height)));
         }
-        public void Render(ThemePalette theme,double downBps,double upBps,double peakDownBps,double peakUpBps,
-            long sessionDownBytes,long sessionUpBytes,bool useBits,double[] downHistory,double[] upHistory,int historyHead)
+        public void Render(ThemePalette theme, double downBps, double upBps, double peakDownBps, double peakUpBps,
+            long sessionDownBytes, long sessionUpBytes, bool useBits, double[] downHistory, double[] upHistory, int historyHead)
         {
-            if(IsDisposed)return;
-            if(theme!=null&&!ReferenceEquals(theme,_theme))ApplyTheme(theme);
-            _down=downBps;_up=upBps;_peakDown=peakDownBps;_peakUp=peakUpBps;
-            _sessionDown=sessionDownBytes;_sessionUp=sessionUpBytes;_bits=useBits;
-            _downHistory=downHistory??new double[0];_upHistory=upHistory??new double[0];_head=historyHead;
-            AccessibleDescription="Download "+NetworkMonitor.FormatSpeed(_down,_bits)+", upload "+NetworkMonitor.FormatSpeed(_up,_bits);
+            if (IsDisposed) return;
+            if (theme != null && !ReferenceEquals(theme, _theme)) ApplyTheme(theme);
+            _down = downBps; _up = upBps; _peakDown = peakDownBps; _peakUp = peakUpBps;
+            _sessionDown = sessionDownBytes; _sessionUp = sessionUpBytes; _bits = useBits;
+            _downHistory = downHistory ?? new double[0]; _upHistory = upHistory ?? new double[0]; _head = historyHead;
+            AccessibleDescription = "Download " + NetworkMonitor.FormatSpeed(_down, _bits) + ", upload " + NetworkMonitor.FormatSpeed(_up, _bits);
             DrawFrame();
         }
         private void DrawFrame()
         {
-            if(_backBuffer==null)return;
-            using(var g=Graphics.FromImage(_backBuffer))
+            if (_backBuffer == null) return;
+            ThemePalette t = P;
+            bool isLiquid = t.Material == PopupMaterial.Glass && t.Preset == 1 && !SystemInformation.HighContrast;
+            if (isLiquid && !_externalBackdrop && !_reduceAnimations && IsHandleCreated &&
+                (Location != _glassBackdropLoc || _glassBackdrop == null || _glassBackdrop.Size != _backBuffer.Size))
             {
-                g.Clear(Color.Transparent);g.ScaleTransform(_dpiScale,_dpiScale);g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
-                float w=ClientSize.Width/_dpiScale,h=ClientSize.Height/_dpiScale;
-                PopupSurface.Draw(g,new RectangleF(.5f,.5f,w-1,h-1),_theme,1,_backdrop);
-                if(_theme.Layout==PopupLayout.Classic)
+                var captured = PopupSurface.CaptureBehind(this);
+                if (captured != null) { if (_glassBackdrop != null) _glassBackdrop.Dispose(); _glassBackdrop = captured; _glassBackdropLoc = Location; }
+            }
+            using (var g = Graphics.FromImage(_backBuffer))
+            {
+                g.Clear(Color.Transparent);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                float w = ClientSize.Width / _dpiScale, h = ClientSize.Height / _dpiScale;
+
+                if (isLiquid)
                 {
-                    float metricY=_theme.ShowGraph?62:14;
-                    if(_theme.ShowGraph)Chart(g,new RectangleF(12,10,w-24,44));
-                    Metric(g,"DOWNLOAD",_down,12,metricY,w/2-16,18,_theme.Down);
-                    Metric(g,"UPLOAD",_up,w/2+6,metricY,w/2-18,18,_theme.Up);
-                    float footer=h-38;
-                    DrawText(g,"Peak "+NetworkMonitor.FormatSpeed(_peakDown,_bits),12,footer,w/2-16,13,8.5f,_theme.Muted,_theme.TextFamily,false);
-                    DrawText(g,"Peak "+NetworkMonitor.FormatSpeed(_peakUp,_bits),w/2+6,footer,w/2-18,13,8.5f,_theme.Muted,_theme.TextFamily,false);
-                    DrawText(g,NetworkMonitor.FormatBytes(_sessionDown),12,footer+15,w/2-16,14,9.5f,_theme.Ink,_theme.TextFamily,true);
-                    DrawText(g,NetworkMonitor.FormatBytes(_sessionUp),w/2+6,footer+15,w/2-18,14,9.5f,_theme.Ink,_theme.TextFamily,true);
+                    LiquidGlass.DrawLiquidGlassLens(g, _backBuffer, _reduceAnimations ? null : _glassBackdrop,
+                        new RectangleF(.5f, .5f, Width - 1, Height - 1), t.Radius * _dpiScale, t.Light, _dpiScale);
+                    g.ScaleTransform(_dpiScale, _dpiScale);
+                    DrawLiquidGlassNetwork(g, t, w, h);
                 }
                 else
                 {
-                DrawText(g,"NETWORK",14,11,110,13,8.5f,_theme.Muted,_theme.TextFamily,true);
-                float footer=h-40, chartBottom=footer-10;
-                bool rail=_theme.Layout==PopupLayout.Sidecar && _theme.ShowGraph;
-                bool console=_theme.Layout==PopupLayout.Console;
-                bool deck=_theme.Layout==PopupLayout.Deck;
-                bool editorial=_theme.Layout==PopupLayout.Editorial;
-                bool poster=_theme.Layout==PopupLayout.Poster;
-                if(_theme.Preset==7)
-                {
-                    if(_theme.ShowGraph)
-                    {
-                        PopupSurface.Well(g,new RectangleF(13,29,w-26,58),_theme,9,115);
-                        Chart(g,new RectangleF(19,35,w-38,46));
-                    }
-                    float my=_theme.ShowGraph?95:34;
-                    Metric(g,"DOWNLOAD",_down,14,my,w/2-18,20,_theme.Down);
-                    Metric(g,"UPLOAD",_up,w/2+6,my,w/2-20,20,_theme.Up);
-                }
-                else if(rail)
-                {
-                    Metric(g,"↓ DOWN",_down,14,34,102,21,_theme.Down);
-                    Metric(g,"↑ UP",_up,14,84,102,21,_theme.Up);
-                    if(_theme.ShowGraph)Chart(g,new RectangleF(122,38,w-136,Math.Max(26,chartBottom-38)));
-                }
-                else if(console)
-                {
-                    PopupSurface.Line(g,_theme,14,27,w-28,true);
-                    ConsoleMetric(g,"↓ DOWN",_down,14,34,w-28,_theme.Down);
-                    ConsoleMetric(g,"↑ UP",_up,14,62,w-28,_theme.Up);
-                    if(_theme.ShowGraph)Chart(g,new RectangleF(14,94,w-28,Math.Max(22,chartBottom-94)));
-                }
-                else
-                {
-                    float x=14, y=31, column=(w-28)/2;
-                    if(editorial)
-                    {
-                        using(var b=new SolidBrush(Color.FromArgb(14,_theme.Ink)))g.FillRectangle(b,1,27,w-2,54);
-                        using(var pen=new Pen(_theme.Divider))g.DrawLine(pen,w/2,27,w/2,81);
-                        x=14;y=34;
-                    }
-                    if(_theme.Preset==4)
-                    {
-                        PopupSurface.Well(g,new RectangleF(12,28,column-3,52),_theme,10,16);
-                        PopupSurface.Well(g,new RectangleF(w/2+3,28,column-3,52),_theme,10,16);
-                        x=18;
-                    }
-                    Metric(g,"↓ DOWN",_down,x,y,column-8,poster?26:21,_theme.Down);
-                    Metric(g,"↑ UP",_up,w/2+8,y+(poster?6:0),column-10,poster?20:21,_theme.Up);
-                    float gy=poster?86:editorial?90:86;
-                    if(deck)
-                    {
-                        using(var d=new Pen(_theme.Down,2.5f))g.DrawLine(d,14,78,w/2-6,78);
-                        using(var u=new Pen(_theme.Up,2.5f))g.DrawLine(u,w/2+8,78,w-14,78);
-                    }
-                    if(_theme.ShowGraph)
-                    {
-                        if(deck||_theme.Preset==4)PopupSurface.Well(g,new RectangleF(12,gy-4,w-24,Math.Max(22,chartBottom-gy+8)),_theme,deck?2:10,20);
-                        Chart(g,new RectangleF(16,gy,w-32,Math.Max(20,chartBottom-gy)));
-                    }
-                }
-                PopupSurface.Line(g,_theme,14,footer,w-28,_theme.Preset==7||_theme.Glyph);
-                float right=w/2+8;
-                DrawText(g,"Peak "+NetworkMonitor.FormatSpeed(_peakDown,_bits),14,footer+6,w/2-18,13,8.5f,_theme.Muted,_theme.TextFamily,false);
-                DrawText(g,"Peak "+NetworkMonitor.FormatSpeed(_peakUp,_bits),right,footer+6,w/2-22,13,8.5f,_theme.Muted,_theme.TextFamily,false);
-                DrawText(g,"↓ "+NetworkMonitor.FormatBytes(_sessionDown),14,footer+20,w/2-18,14,9.5f,_theme.Ink,_theme.TextFamily,true);
-                DrawText(g,"↑ "+NetworkMonitor.FormatBytes(_sessionUp),right,footer+20,w/2-22,14,9.5f,_theme.Ink,_theme.TextFamily,true);
+                    g.ScaleTransform(_dpiScale, _dpiScale);
+                    if (t.Preset == 2 && t.Layout == PopupLayout.Console) DrawRadioGlyphNetwork(g, t, w, h);
+                    else if (t.Preset == 4 && t.Layout == PopupLayout.Stacked) DrawAuroraNetwork(g, t, w, h);
+                    else if (t.Preset == 5 && t.Layout == PopupLayout.Deck) DrawCyberDiscNetwork(g, t, w, h);
+                    else if (t.Preset == 6 && t.Layout == PopupLayout.Poster) DrawSunsetAnimeNetwork(g, t, w, h);
+                    else DrawStandardNetwork(g, t, w, h);
                 }
             }
-            if(Visible)PopupSurface.PresentLayered(this,_backBuffer);
+            if (Visible) PopupSurface.PresentLayered(this, _backBuffer);
             Invalidate();
         }
-        private void Metric(Graphics g,string label,double speed,float x,float y,float width,float size,Color accent)
+
+        private void DrawLiquidGlassNetwork(Graphics g, ThemePalette t, float w, float h)
         {
-            DrawText(g,label,x,y,width,13,8.5f,accent,_theme.TextFamily,true);
-            string full=NetworkMonitor.FormatSpeed(speed,_bits);int split=full.LastIndexOf(' ');
-            string value=split>0?full.Substring(0,split):full,unit=split>0?full.Substring(split+1):"";
-            for (int attempt=0; attempt<10 && size>13; attempt++)
+            Color ink = Color.White;
+            Color muted = Color.FromArgb(215, 232, 242, 255);
+            DrawText(g, "NETWORK", 15, 11, 100, 12, 8f, muted, t.TextFamily, true);
+            float footer = h - 38;
+            if (t.ShowGraph)
             {
-                using(var f=ThemePalette.MakeFont(_theme.NumberFamily,size,true))
-                    if(g.MeasureString(value,f).Width<=width-28)break;
-                size-=1.5f;
+                var pill = new RectangleF(12, 26, w - 24, Math.Max(26, footer - 72));
+                using (var pp = LiquidGlass.RoundedRect(pill, 11f))
+                using (var pf = new SolidBrush(Color.FromArgb(38, 255, 255, 255)))
+                using (var pr = new Pen(Color.FromArgb(72, 255, 255, 255), 0.9f))
+                { g.FillPath(pf, pp); g.DrawPath(pr, pp); }
+                ChartStyled(g, RectangleF.Inflate(pill, -5, -5), Color.FromArgb(212, 236, 255), Color.FromArgb(182, 212, 255), ink, false);
             }
-            MetricValue(g,value,unit,x,y+13,width,size);
+            float my = t.ShowGraph ? footer - 39 : 30;
+            MetricCustom(g, "↓ DOWN", _down, 15, my, w / 2 - 20, 16, Color.FromArgb(214, 238, 255), ink, muted, t.NumberFamily, true);
+            MetricCustom(g, "↑ UP", _up, w / 2 + 6, my, w / 2 - 20, 16, Color.FromArgb(196, 218, 255), ink, muted, t.NumberFamily, true);
+            using (var sep = new Pen(Color.FromArgb(52, 255, 255, 255), 0.9f))
+                g.DrawLine(sep, 14, footer, w - 14, footer);
+            DrawText(g, "Peak " + NetworkMonitor.FormatSpeed(_peakDown, _bits), 15, footer + 5, w / 2 - 18, 11, 8f, muted, t.TextFamily, false);
+            DrawText(g, "Peak " + NetworkMonitor.FormatSpeed(_peakUp, _bits), w / 2 + 6, footer + 5, w / 2 - 18, 11, 8f, muted, t.TextFamily, false);
+            DrawText(g, "↓ " + NetworkMonitor.FormatBytes(_sessionDown), 15, footer + 17, w / 2 - 18, 13, 9f, ink, t.TextFamily, true);
+            DrawText(g, "↑ " + NetworkMonitor.FormatBytes(_sessionUp), w / 2 + 6, footer + 17, w / 2 - 18, 13, 9f, ink, t.TextFamily, true);
         }
-        private void MetricValue(Graphics g,string value,string unit,float x,float y,float width,float size)
+
+        private void DrawRadioGlyphNetwork(Graphics g, ThemePalette t, float w, float h)
         {
-            using(var f=ThemePalette.MakeFont(_theme.NumberFamily,size,true))
-            using(var b=new SolidBrush(_theme.Ink))
+            // Matching 1:1 Braun / Teenage Engineering matte-white pocket radio
+            var body = new RectangleF(3, 3, w - 6, h - 6);
+            using (var sp = LiquidGlass.RoundedRect(new RectangleF(body.X + 1, body.Y + 3, body.Width - 2, body.Height - 1), 20f))
+            using (var sb = new SolidBrush(Color.FromArgb(72, 0, 0, 0))) g.FillPath(sb, sp);
+            using (var bp = LiquidGlass.RoundedRect(body, 20f))
+            using (var fill = new LinearGradientBrush(body, Color.White, Color.FromArgb(232, 234, 238), 110f))
+            using (var rim = new Pen(RadioGlyphCard.HousingEdge, 1.1f))
+            { g.FillPath(fill, bp); g.DrawPath(rim, bp); }
+
+            var inner = RectangleF.Inflate(body, -5, -5);
+            var topRect = new RectangleF(inner.X, inner.Y, inner.Width, 56f);
+            var dialRect = new RectangleF(inner.X, topRect.Bottom + 3.5f, inner.Width, Math.Max(40f, inner.Bottom - (topRect.Bottom + 3.5f)));
+
+            // Perforated white speaker grille metric header
+            using (var tp = LiquidGlass.RoundedRect(topRect, 14f))
             {
-                var format=StringFormat.GenericTypographic;g.DrawString(value,f,b,x,y,format);
-                float used=g.MeasureString(value,f,int.MaxValue,format).Width;
-                DrawText(g,unit,x+used+3,y+size*.46f,Math.Max(24,width-used-3),13,8.5f,_theme.Muted,_theme.TextFamily,false);
+                var st = g.Save(); g.SetClip(tp);
+                using (var gbg = new SolidBrush(RadioGlyphCard.GrilleBg)) g.FillRectangle(gbg, topRect);
+                using (var hb = new SolidBrush(Color.FromArgb(88, 166, 170, 178)))
+                    for (float py = topRect.Y + 4; py < topRect.Bottom - 2; py += 6.5f)
+                        for (float px = topRect.X + 4; px < topRect.Right - 2; px += 6.5f)
+                            g.FillRectangle(hb, px, py, 3.6f, 3.6f);
+                g.Restore(st);
             }
-        }
-        private void ConsoleMetric(Graphics g,string label,double speed,float x,float y,float width,Color accent)
-        {
-            DrawText(g,label,x,y+6,74,14,8.5f,accent,ThemePalette.TechFamily,true);
-            DrawText(g,NetworkMonitor.FormatSpeed(speed,_bits),x+76,y,width-76,25,19,_theme.Ink,ThemePalette.TechFamily,true,true);
-        }
-        internal static void DrawText(Graphics g,string text,float x,float y,float w,float h,float size,Color color,string family,bool bold,bool right=false)
-        {
-            if(w<=0||h<=0)return;
-            using(var font=ThemePalette.MakeFont(family,size,bold))
-            using(var brush=new SolidBrush(color))
-            using(var format=new StringFormat { FormatFlags=StringFormatFlags.NoWrap,Trimming=StringTrimming.EllipsisCharacter,Alignment=right?StringAlignment.Far:StringAlignment.Near })
-                g.DrawString(text,font,brush,new RectangleF(x,y,w,h),format);
-        }
-        private void Chart(Graphics g,RectangleF r)
-        {
-            int len=Math.Min(_downHistory.Length,_upHistory.Length);if(len<2||r.Width<1||r.Height<1)return;
-            using(var pen=new Pen(Color.FromArgb(22,_theme.Ink),.6f))
+            MetricCustom(g, "↓ DOWN", _down, inner.X + 10, inner.Y + 9, inner.Width / 2 - 14, 15.5f, RadioGlyphCard.NeedleCore, Color.FromArgb(24, 26, 30), Color.FromArgb(90, 94, 102), ThemePalette.UiFamily, true);
+            MetricCustom(g, "↑ UP", _up, inner.X + inner.Width / 2 + 4, inner.Y + 9, inner.Width / 2 - 14, 15.5f, Color.FromArgb(46, 50, 58), Color.FromArgb(24, 26, 30), Color.FromArgb(90, 94, 102), ThemePalette.UiFamily, true);
+
+            // Glossy obsidian FM/AM-style telemetry graph dial + glowing red peak line
+            using (var dp = LiquidGlass.RoundedRect(dialRect, 14f))
             {
-                for(int j=1;j<=3;j++)g.DrawLine(pen,r.Left,r.Top+j*r.Height/3,r.Right,r.Top+j*r.Height/3);
-                if(_theme.Layout==PopupLayout.Deck)for(float x=r.Left;x<r.Right;x+=18)g.DrawLine(pen,x,r.Top,x,r.Bottom);
-            }
-            double max=65536;for(int i=0;i<len;i++)max=Math.Max(max,Math.Max(_downHistory[i],_upHistory[i]));
-            var down=new PointF[len];var up=new PointF[len];
-            for(int i=0;i<len;i++){int n=((_head+i)%len+len)%len;float x=r.Left+i*r.Width/(len-1);down[i]=new PointF(x,r.Bottom-(float)Math.Max(0,_downHistory[n]/max)*r.Height);up[i]=new PointF(x,r.Bottom-(float)Math.Max(0,_upHistory[n]/max)*r.Height);}
-            using(var fill=new GraphicsPath())
-            using(var area=new LinearGradientBrush(r,Color.FromArgb(44,_theme.Down),Color.FromArgb(1,_theme.Down),90f))
-            using(var dp=new Pen(_theme.Down,1.6f))using(var u=new Pen(_theme.Up,1.25f))
-            { fill.AddLines(down);fill.AddLine(r.Right,r.Bottom,r.Left,r.Bottom);fill.CloseFigure();if(_theme.Layout==PopupLayout.Deck)
+                var st = g.Save(); g.SetClip(dp);
+                using (var dbg = new LinearGradientBrush(dialRect, RadioGlyphCard.DialTop, RadioGlyphCard.DialBot, 90f))
+                    g.FillRectangle(dbg, dialRect);
+                float footer = dialRect.Bottom - 30f;
+                if (t.ShowGraph)
                 {
-                    using(var bar=new SolidBrush(Color.FromArgb(160,_theme.Down)))
-                    for(int i=0;i<len;i+=2)g.FillRectangle(bar,down[i].X,down[i].Y,Math.Max(1,r.Width/len),Math.Max(1,r.Bottom-down[i].Y));
+                    var chartRect = new RectangleF(dialRect.X + 10, dialRect.Y + 8, dialRect.Width - 20, Math.Max(18, footer - dialRect.Y - 14));
+                    ChartStyled(g, chartRect, RadioGlyphCard.NeedleBright, Color.FromArgb(200, 224, 228, 236), RadioGlyphCard.DialInk, false);
+                    // Vertical glowing red peak needle indicator
+                    float frac = (float)Math.Max(0.05, Math.Min(0.95, _peakDown > 0 ? _down / _peakDown : 0.2));
+                    float nx = chartRect.X + chartRect.Width * frac;
+                    using (var glow = new Pen(Color.FromArgb(80, 255, 42, 34), 4.5f)) g.DrawLine(glow, nx, chartRect.Top, nx, chartRect.Bottom);
+                    using (var np = new Pen(RadioGlyphCard.NeedleBright, 1.6f)) g.DrawLine(np, nx, chartRect.Top, nx, chartRect.Bottom);
                 }
-                else {g.FillPath(area,fill);g.DrawLines(dp,down);}
-                g.DrawLines(u,up); }
+                using (var sep = new Pen(Color.FromArgb(46, 255, 255, 255), 0.8f))
+                    g.DrawLine(sep, dialRect.X + 10, footer, dialRect.Right - 10, footer);
+                DrawText(g, "Peak " + NetworkMonitor.FormatSpeed(_peakDown, _bits), dialRect.X + 10, footer + 4, inner.Width / 2 - 12, 11, 7.6f, RadioGlyphCard.DialMuted, ThemePalette.UiFamily, false);
+                DrawText(g, "Peak " + NetworkMonitor.FormatSpeed(_peakUp, _bits), dialRect.X + inner.Width / 2 + 2, footer + 4, inner.Width / 2 - 12, 11, 7.6f, RadioGlyphCard.DialMuted, ThemePalette.UiFamily, false);
+                DrawText(g, "↓ " + NetworkMonitor.FormatBytes(_sessionDown), dialRect.X + 10, footer + 15, inner.Width / 2 - 12, 12, 8.5f, RadioGlyphCard.DialInk, ThemePalette.UiFamily, true);
+                DrawText(g, "↑ " + NetworkMonitor.FormatBytes(_sessionUp), dialRect.X + inner.Width / 2 + 2, footer + 15, inner.Width / 2 - 12, 12, 8.5f, RadioGlyphCard.DialInk, ThemePalette.UiFamily, true);
+                g.Restore(st);
+            }
         }
-        protected override void OnPaintBackground(PaintEventArgs e) {}
+
+        private void DrawAuroraNetwork(Graphics g, ThemePalette t, float w, float h)
+        {
+            bool dark = LoadVinylDarkPref();
+            Color ink = dark ? VinylCard.DarkInk : VinylCard.Zinc900;
+            Color muted = dark ? VinylCard.DarkMuted : VinylCard.Zinc600;
+            Color dCol = dark ? Color.FromArgb(196, 166, 255) : VinylCard.PurpleDeep;
+            Color uCol = dark ? Color.FromArgb(148, 122, 232) : VinylCard.PurpleMid;
+            VinylCard.DrawCardBase(g, new RectangleF(4, 4, w - 8, h - 8), 16f, 1f, dark);
+            DrawText(g, "NETWORK", 16, 12, 110, 12, 8f, muted, t.TextFamily, true);
+            float vFooter = h - 38;
+            if (t.ShowGraph)
+            {
+                var well = new RectangleF(14, 28, w - 28, Math.Max(24, vFooter - 74));
+                VinylCard.DrawProgressWell(g, well, 1f, dark);
+                ChartStyled(g, RectangleF.Inflate(well, -4, -4), dCol, uCol, ink, false);
+            }
+            float my = t.ShowGraph ? vFooter - 39 : 30;
+            MetricCustom(g, "↓ DOWN", _down, 16, my, w / 2 - 20, 16, dCol, ink, muted, t.NumberFamily, true);
+            MetricCustom(g, "↑ UP", _up, w / 2 + 6, my, w / 2 - 20, 16, uCol, ink, muted, t.NumberFamily, true);
+            using (var sep = new Pen(Color.FromArgb(dark ? 45 : 30, ink), 0.8f))
+                g.DrawLine(sep, 14, vFooter, w - 14, vFooter);
+            DrawText(g, "Peak " + NetworkMonitor.FormatSpeed(_peakDown, _bits), 16, vFooter + 5, w / 2 - 20, 11, 8f, muted, t.TextFamily, false);
+            DrawText(g, "Peak " + NetworkMonitor.FormatSpeed(_peakUp, _bits), w / 2 + 6, vFooter + 5, w / 2 - 20, 11, 8f, muted, t.TextFamily, false);
+            DrawText(g, "↓ " + NetworkMonitor.FormatBytes(_sessionDown), 16, vFooter + 17, w / 2 - 20, 13, 9f, ink, t.TextFamily, true);
+            DrawText(g, "↑ " + NetworkMonitor.FormatBytes(_sessionUp), w / 2 + 6, vFooter + 17, w / 2 - 20, 13, 9f, ink, t.TextFamily, true);
+        }
+
+        private void DrawCyberDiscNetwork(Graphics g, ThemePalette t, float w, float h)
+        {
+            // Y2K Edgerunners brutalist acid-violet & obsidian wireframe HUD
+            var outer = new RectangleF(4, 4, w - 8, h - 8);
+            using (var sp = LiquidGlass.RoundedRect(outer, 10f))
+            {
+                var st = g.Save(); g.SetClip(sp);
+                using (var bg = new LinearGradientBrush(outer, Color.FromArgb(24, 16, 48), Color.FromArgb(10, 8, 20), 135f))
+                    g.FillRectangle(bg, outer);
+                // Left acid-lavender ribbed spine strip matching CD sleeve
+                var spine = new RectangleF(outer.X, outer.Y, 16f, outer.Height);
+                using (var sf = new LinearGradientBrush(spine, CyberDiscCard.SleeveTop, CyberDiscCard.SleeveBot, 90f))
+                    g.FillRectangle(sf, spine);
+                using (var darkPen = new Pen(Color.FromArgb(88, 34, 18, 76), 1f))
+                    for (float rx = spine.X + 4; rx < spine.Right - 2; rx += 3.5f)
+                        g.DrawLine(darkPen, rx, spine.Y + 4, rx, spine.Bottom - 4);
+                g.Restore(st);
+                using (var rim = new Pen(CyberDiscCard.HudWire, 1.4f)) g.DrawPath(rim, sp);
+            }
+            float x0 = 28, cw = w - 40;
+            DrawText(g, "NET // 303", x0, 10, 110, 12, 7.6f, Color.FromArgb(215, 224, 214, 255), ThemePalette.TechFamily, true);
+            DrawText(g, "TELEMETRY", x0 + cw - 76, 10, 76, 12, 7.0f, Color.FromArgb(170, 182, 152, 255), ThemePalette.TechFamily, false, true);
+            float footer = h - 38;
+            if (t.ShowGraph)
+            {
+                var hud = new RectangleF(x0, 26, cw, Math.Max(26, footer - 74));
+                using (var hp = LiquidGlass.RoundedRect(hud, 6f))
+                using (var hf = new SolidBrush(Color.FromArgb(196, 12, 9, 26)))
+                using (var hr = new Pen(Color.FromArgb(150, 168, 136, 255), 1f))
+                { g.FillPath(hf, hp); g.DrawPath(hr, hp); }
+                ChartStyled(g, RectangleF.Inflate(hud, -4, -4), CyberDiscCard.NeonViolet, Color.FromArgb(228, 220, 255), Color.White, true);
+            }
+            float my = t.ShowGraph ? footer - 40 : 28;
+            MetricCustom(g, "↓ DOWN", _down, x0, my, cw / 2 - 4, 15.5f, CyberDiscCard.NeonViolet, Color.White, Color.FromArgb(204, 186, 255), ThemePalette.TechFamily, true);
+            MetricCustom(g, "↑ UP", _up, x0 + cw / 2 + 4, my, cw / 2 - 4, 15.5f, Color.FromArgb(226, 214, 255), Color.White, Color.FromArgb(204, 186, 255), ThemePalette.TechFamily, true);
+            using (var sep = new Pen(Color.FromArgb(80, 168, 136, 255), 0.9f))
+                g.DrawLine(sep, x0, footer, x0 + cw, footer);
+            DrawText(g, "Peak " + NetworkMonitor.FormatSpeed(_peakDown, _bits), x0, footer + 4, cw / 2 - 4, 11, 7.6f, Color.FromArgb(186, 170, 230), ThemePalette.TechFamily, false);
+            DrawText(g, "Peak " + NetworkMonitor.FormatSpeed(_peakUp, _bits), x0 + cw / 2 + 4, footer + 4, cw / 2 - 4, 11, 7.6f, Color.FromArgb(186, 170, 230), ThemePalette.TechFamily, false);
+            DrawText(g, "↓ " + NetworkMonitor.FormatBytes(_sessionDown), x0, footer + 16, cw / 2 - 4, 12, 8.6f, Color.White, ThemePalette.TechFamily, true);
+            DrawText(g, "↑ " + NetworkMonitor.FormatBytes(_sessionUp), x0 + cw / 2 + 4, footer + 16, cw / 2 - 4, 12, 8.6f, Color.White, ThemePalette.TechFamily, true);
+        }
+
+        private void DrawSunsetAnimeNetwork(Graphics g, ThemePalette t, float w, float h)
+        {
+            // Golden-hour anime Sunset sticker card matching SunsetAnimeCard
+            var card = new RectangleF(4, 4, w - 10, h - 10);
+            float rad = 18f;
+            using (var sp = LiquidGlass.RoundedRect(new RectangleF(card.X + 2.5f, card.Y + 3.5f, card.Width, card.Height), rad))
+            using (var sb = new SolidBrush(Color.FromArgb(140, 28, 14, 38))) g.FillPath(sb, sp);
+            using (var op = LiquidGlass.RoundedRect(card, rad))
+            using (var cream = new SolidBrush(SunsetAnimeCard.CreamFrame))
+            using (var inkPen = new Pen(SunsetAnimeCard.InkPlum, 2.2f))
+            { g.FillPath(cream, op); g.DrawPath(inkPen, op); }
+
+            var inner = RectangleF.Inflate(card, -4.5f, -4.5f);
+            using (var ip = LiquidGlass.RoundedRect(inner, rad - 4.5f))
+            {
+                var st = g.Save(); g.SetClip(ip);
+                using (var sky = new LinearGradientBrush(inner, SunsetAnimeCard.SkyTop, SunsetAnimeCard.SkyBot, 90f))
+                {
+                    sky.InterpolationColors = new ColorBlend
+                    {
+                        Positions = new[] { 0f, 0.45f, 0.8f, 1f },
+                        Colors = new[] { SunsetAnimeCard.SkyTop, Color.FromArgb(164, 78, 134), SunsetAnimeCard.SkyMid, SunsetAnimeCard.SkyBot }
+                    };
+                    g.FillRectangle(sky, inner);
+                }
+                float footer = inner.Bottom - 34f;
+                var hud = new RectangleF(inner.X + 6, inner.Y + 24, inner.Width - 12, inner.Height - 30);
+                using (var hp = LiquidGlass.RoundedRect(hud, 11f))
+                using (var hf = new SolidBrush(Color.FromArgb(196, 36, 20, 46)))
+                using (var hr = new Pen(Color.FromArgb(168, 255, 224, 178), 1.1f))
+                { g.FillPath(hf, hp); g.DrawPath(hr, hp); }
+                DrawText(g, "NETWORK", inner.X + 12, inner.Y + 6, 120, 14, 8f, SunsetAnimeCard.CreamFrame, ThemePalette.UiFamily, true);
+                if (t.ShowGraph)
+                {
+                    var chart = new RectangleF(hud.X + 8, hud.Y + 6, hud.Width - 16, Math.Max(22, footer - hud.Y - 46));
+                    ChartStyled(g, chart, SunsetAnimeCard.CoralAccent, SunsetAnimeCard.GoldAccent, SunsetAnimeCard.CreamFrame, false);
+                }
+                float my = t.ShowGraph ? footer - 37 : hud.Y + 10;
+                MetricCustom(g, "↓ DOWN", _down, hud.X + 10, my, hud.Width / 2 - 14, 15f, SunsetAnimeCard.CoralAccent, SunsetAnimeCard.CreamFrame, Color.FromArgb(236, 255, 222, 190), ThemePalette.UiFamily, true);
+                MetricCustom(g, "↑ UP", _up, hud.X + hud.Width / 2 + 4, my, hud.Width / 2 - 14, 15f, SunsetAnimeCard.GoldAccent, SunsetAnimeCard.CreamFrame, Color.FromArgb(236, 255, 222, 190), ThemePalette.UiFamily, true);
+                using (var sep = new Pen(Color.FromArgb(72, 255, 224, 178), 0.8f))
+                    g.DrawLine(sep, hud.X + 10, footer, hud.Right - 10, footer);
+                DrawText(g, "Peak " + NetworkMonitor.FormatSpeed(_peakDown, _bits), hud.X + 10, footer + 3, hud.Width / 2 - 12, 11, 7.6f, Color.FromArgb(228, 255, 222, 190), ThemePalette.UiFamily, false);
+                DrawText(g, "Peak " + NetworkMonitor.FormatSpeed(_peakUp, _bits), hud.X + hud.Width / 2 + 4, footer + 3, hud.Width / 2 - 12, 11, 7.6f, Color.FromArgb(228, 255, 222, 190), ThemePalette.UiFamily, false);
+                DrawText(g, "↓ " + NetworkMonitor.FormatBytes(_sessionDown), hud.X + 10, footer + 14, hud.Width / 2 - 12, 12, 8.6f, SunsetAnimeCard.CreamFrame, ThemePalette.UiFamily, true);
+                DrawText(g, "↑ " + NetworkMonitor.FormatBytes(_sessionUp), hud.X + hud.Width / 2 + 4, footer + 14, hud.Width / 2 - 12, 12, 8.6f, SunsetAnimeCard.CreamFrame, ThemePalette.UiFamily, true);
+                g.Restore(st);
+                using (var innerInk = new Pen(SunsetAnimeCard.InkPlum, 1.3f)) g.DrawPath(innerInk, ip);
+            }
+        }
+
+        private void DrawStandardNetwork(Graphics g, ThemePalette t, float w, float h)
+        {
+            PopupSurface.Draw(g, new RectangleF(.5f, .5f, w - 1, h - 1), t, 1, _backdrop);
+            if (t.Layout == PopupLayout.Classic && !t.Light && t.Material == PopupMaterial.Solid)
+            {
+                var state = g.Save();
+                try
+                {
+                    using (var path = PopupSurface.Shape(new RectangleF(.5f, .5f, w - 1, h - 1), t, 1)) g.SetClip(path, CombineMode.Intersect);
+                    using (var black = new SolidBrush(Color.Black)) g.FillRectangle(black, 1, 1, w - 2, h - 2);
+                }
+                finally { g.Restore(state); }
+            }
+            if (t.Layout == PopupLayout.Classic)
+            {
+                float metricY = t.ShowGraph ? 62 : 14;
+                if (t.ShowGraph) ChartStyled(g, new RectangleF(12, 10, w - 24, 44), t.Down, t.Up, t.Ink, false);
+                MetricCustom(g, "DOWNLOAD", _down, 12, metricY, w / 2 - 16, 18, t.Down, t.Ink, t.Muted, t.NumberFamily, true);
+                MetricCustom(g, "UPLOAD", _up, w / 2 + 6, metricY, w / 2 - 18, 18, t.Up, t.Ink, t.Muted, t.NumberFamily, true);
+                float footer = h - 38;
+                DrawText(g, "Peak " + NetworkMonitor.FormatSpeed(_peakDown, _bits), 12, footer, w / 2 - 16, 13, 8.5f, t.Muted, t.TextFamily, false);
+                DrawText(g, "Peak " + NetworkMonitor.FormatSpeed(_peakUp, _bits), w / 2 + 6, footer, w / 2 - 18, 13, 8.5f, t.Muted, t.TextFamily, false);
+                DrawText(g, NetworkMonitor.FormatBytes(_sessionDown), 12, footer + 15, w / 2 - 16, 14, 9.5f, t.Ink, t.TextFamily, true);
+                DrawText(g, NetworkMonitor.FormatBytes(_sessionUp), w / 2 + 6, footer + 15, w / 2 - 18, 14, 9.5f, t.Ink, t.TextFamily, true);
+            }
+            else
+            {
+                DrawText(g, "NETWORK", 12, 8, 110, 11, 8f, t.Muted, t.TextFamily, true);
+                float footer = h - (t.Preset == 3 ? 38 : 36), chartBottom = footer - 7;
+                if (t.Preset == 7)
+                {
+                    if (t.ShowGraph)
+                    {
+                        PopupSurface.Well(g, new RectangleF(10, 23, w - 20, 46), t, 9, 115);
+                        ChartStyled(g, new RectangleF(16, 28, w - 32, 36), t.Down, t.Up, t.Ink, false);
+                    }
+                    float my = t.ShowGraph ? 74 : 26;
+                    MetricCustom(g, "DOWNLOAD", _down, 12, my, w / 2 - 16, 16, t.Down, t.Ink, t.Muted, t.NumberFamily, true);
+                    MetricCustom(g, "UPLOAD", _up, w / 2 + 5, my, w / 2 - 17, 16, t.Up, t.Ink, t.Muted, t.NumberFamily, true);
+                }
+                else
+                {
+                    using (var b = new SolidBrush(Color.FromArgb(18, t.Ink))) g.FillRectangle(b, 1, 21, w - 2, 46);
+                    using (var pen = new Pen(t.Divider)) g.DrawLine(pen, w / 2, 21, w / 2, 67);
+                    MetricCustom(g, "↓ DOWN", _down, 11, 27, (w - 22) / 2 - 8, 16, t.Down, t.Ink, t.Muted, t.NumberFamily, t.Preset != 3);
+                    MetricCustom(g, "↑ UP", _up, w / 2 + 6, 27, (w - 22) / 2 - 9, 16, t.Up, t.Ink, t.Muted, t.NumberFamily, t.Preset != 3);
+                    if (t.ShowGraph) ChartStyled(g, new RectangleF(14, 72, w - 28, Math.Max(18, chartBottom - 72)), t.Down, t.Up, t.Ink, false);
+                }
+                PopupSurface.Line(g, t, 12, footer, w - 24, t.Preset == 7 || t.Glyph);
+                float right = w / 2 + 6;
+                DrawText(g, "Peak " + NetworkMonitor.FormatSpeed(_peakDown, _bits), 12, footer + 4, w / 2 - 15, 11, 8f, t.Muted, t.TextFamily, false);
+                DrawText(g, "Peak " + NetworkMonitor.FormatSpeed(_peakUp, _bits), right, footer + 4, w / 2 - 18, 11, 8f, t.Muted, t.TextFamily, false);
+                DrawText(g, "↓ " + NetworkMonitor.FormatBytes(_sessionDown), 12, footer + 15, w / 2 - 15, 13, 9f, t.Ink, t.TextFamily, true);
+                DrawText(g, "↑ " + NetworkMonitor.FormatBytes(_sessionUp), right, footer + 15, w / 2 - 18, 13, 9f, t.Ink, t.TextFamily, true);
+            }
+        }
+
+        private void MetricCustom(Graphics g, string label, double speed, float x, float y, float width, float size, Color accent, Color ink, Color muted, string family, bool bold)
+        {
+            DrawText(g, label, x, y, width, 11, 7.6f, accent, _theme.TextFamily, true);
+            string full = NetworkMonitor.FormatSpeed(speed, _bits); int split = full.LastIndexOf(' ');
+            string value = split > 0 ? full.Substring(0, split) : full, unit = split > 0 ? full.Substring(split + 1) : "";
+            for (int attempt = 0; attempt < 12 && size > 10.5f; attempt++)
+            {
+                using (var f = ThemePalette.MakeFont(family, size, bold))
+                    if (g.MeasureString(value, f).Width <= width - 22) break;
+                size -= 1f;
+            }
+            using (var f = ThemePalette.MakeFont(family, size, bold))
+            using (var b = new SolidBrush(ink))
+            {
+                var format = StringFormat.GenericTypographic;
+                g.DrawString(value, f, b, x, y + 11, format);
+                float used = g.MeasureString(value, f, int.MaxValue, format).Width;
+                DrawText(g, unit, x + used + 2.5f, y + 11 + size * .42f, Math.Max(22, width - used - 2.5f), 11, 7.6f, muted, _theme.TextFamily, false);
+            }
+        }
+
+        internal void DrawText(Graphics g, string text, float x, float y, float w, float h, float size, Color color, string family, bool bold, bool right = false)
+        {
+            if (w <= 0 || h <= 0) return;
+            ThemePalette t = P;
+            using (var font = ThemePalette.MakeFont(family, size, bold && t.Preset != 3))
+            using (var brush = new SolidBrush(color))
+            using (var format = new StringFormat { FormatFlags = StringFormatFlags.NoWrap, Trimming = StringTrimming.EllipsisCharacter, Alignment = right ? StringAlignment.Far : StringAlignment.Near })
+                g.DrawString(text, font, brush, new RectangleF(x, y, w, h), format);
+        }
+
+        private void ChartStyled(Graphics g, RectangleF r, Color downCol, Color upCol, Color gridInk, bool bars)
+        {
+            int len = Math.Min(_downHistory.Length, _upHistory.Length);
+            if (len < 2 || r.Width < 1 || r.Height < 1) return;
+            using (var pen = new Pen(Color.FromArgb(24, gridInk), .6f))
+            {
+                for (int j = 1; j <= 3; j++) g.DrawLine(pen, r.Left, r.Top + j * r.Height / 3, r.Right, r.Top + j * r.Height / 3);
+                if (bars) for (float x = r.Left; x < r.Right; x += 18) g.DrawLine(pen, x, r.Top, x, r.Bottom);
+            }
+            double max = 65536;
+            for (int i = 0; i < len; i++) max = Math.Max(max, Math.Max(_downHistory[i], _upHistory[i]));
+            var down = new PointF[len]; var up = new PointF[len];
+            for (int i = 0; i < len; i++)
+            {
+                int n = ((_head + i) % len + len) % len;
+                float x = r.Left + i * r.Width / (len - 1);
+                down[i] = new PointF(x, r.Bottom - (float)Math.Max(0, _downHistory[n] / max) * r.Height);
+                up[i] = new PointF(x, r.Bottom - (float)Math.Max(0, _upHistory[n] / max) * r.Height);
+            }
+            using (var fill = new GraphicsPath())
+            using (var area = new LinearGradientBrush(r, Color.FromArgb(52, downCol), Color.FromArgb(2, downCol), 90f))
+            using (var dp = new Pen(downCol, 1.7f))
+            using (var u = new Pen(upCol, 1.25f))
+            {
+                if (bars)
+                {
+                    using (var bar = new SolidBrush(Color.FromArgb(180, downCol)))
+                        for (int i = 0; i < len; i += 2)
+                            g.FillRectangle(bar, down[i].X, down[i].Y, Math.Max(1.5f, r.Width / len), Math.Max(1, r.Bottom - down[i].Y));
+                }
+                else
+                {
+                    fill.AddLines(down);
+                    fill.AddLine(r.Right, r.Bottom, r.Left, r.Bottom);
+                    fill.CloseFigure();
+                    g.FillPath(area, fill);
+                    g.DrawLines(dp, down);
+                }
+                g.DrawLines(u, up);
+            }
+        }
+
+        protected override void OnPaintBackground(PaintEventArgs e) { }
         private bool _presenting;
-        protected override void OnPaint(PaintEventArgs e) { if(_presenting||_backBuffer==null)return;_presenting=true;try{PopupSurface.PresentLayered(this,_backBuffer);}finally{_presenting=false;} }
-        protected override void Dispose(bool disposing) { if(disposing&&_backBuffer!=null){_backBuffer.Dispose();_backBuffer=null;}base.Dispose(disposing); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            if (_backBuffer == null) return;
+            if (!Visible) { if (e.Graphics != null) PopupSurface.Present(e.Graphics, _backBuffer); return; }
+            if (_presenting) return;
+            _presenting = true;
+            try { PopupSurface.PresentLayered(this, _backBuffer); }
+            finally { _presenting = false; }
+        }
+        protected override void Dispose(bool disposing)
+        {
+            if (disposing)
+            {
+                if (_backBuffer != null) { _backBuffer.Dispose(); _backBuffer = null; }
+                if (_glassBackdrop != null) { _glassBackdrop.Dispose(); _glassBackdrop = null; }
+            }
+            base.Dispose(disposing);
+        }
     }
 }

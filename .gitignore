@@ -38,3 +38,5 @@ dist/
 xcuserdata/
 platforms/linux/lyricsmeter
 __pycache__/
+*.mp4
+reel-assets/

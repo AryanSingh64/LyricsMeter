@@ -24,15 +24,29 @@ Synced lyrics, playback controls and live network speeds, right on your taskbar.
 
 </details>
 
-Default keeps the original artwork-first black player. Eight popup presets are available under **Theme**: Default, Liquid Glass, Glyph, Nordic, Aurora, Cyber, Sunset and Soft Knit. **Theme > Customize...** opens a native editor for layout, surface, typography, accents, spacing and visibility, with live player and network previews. Saved custom settings appear under **Theme > Custom**. Lyrics are centered without a box, text colors adapt for contrast, Sunset blends its cover into an artwork-colored surface, and Soft Knit includes the supplied fabric image.
+Default keeps the original artwork-first black player. Eight popup presets are available under **Theme**: **Default**, **Liquid Glass**, **Glyph**, **Nordic**, **Aurora**, **Cyber**, **Sunset** and **Soft Knit**. **Theme > Customize...** opens a native Apple-inspired editor for layout, surface, typography, accents, spacing and visibility, with live player and network previews. Saved custom settings appear under **Theme > Custom**.
 
-Liquid Glass uses a Windows compositor backdrop with a drawn optical rim and separate control surfaces. It follows the desktop behind the popup; no wallpaper image or screen capture is used. Windows transparency settings, high contrast and unsupported compositor effects select an opaque fallback.
+- **Liquid Glass** uses real-time optical backdrop refraction with a crisp rim and slightly lighter blur that follows live scrolling content behind the popup. Enable **Reduce animations** in Settings to switch to the lightweight opaque/static mode.
+- **Glyph** is a Braun / Teenage Engineering-inspired pocket radio with a glowing red dial scrubber and synced lyrics inside the upper speaker grille.
+- **Aurora** features a spinning vinyl player with a one-click **Light / Dark** toggle, Move & Pin controls, and minimal synced lyrics even in compact view.
+- **Cyber** is a Y2K brutalist acid-violet CD sleeve with a spinning iridescent disc, and **Sunset** is a golden-hour anime Polaroid card with washi tape and a star knob.
+- **Matching network popups** adapt to your active player theme, **YouTube music filtering** avoids instrumental placeholder lyrics on regular videos, and **local music players** are supported automatically.
+
+## What's New in v0.4
+
+- Real-time Liquid Glass backdrop tracking (~30 fps, no per-frame `DwmFlush` stall) with slightly lighter blur.
+- **Aurora** Dark/Light toggle, minimal compact lyrics, Move/Pin in compact mode, and crisp vector icons.
+- **Glyph** synced lyrics pill + removed stray red LED progress bar.
+- Redesigned **Sunset** anime Polaroid card, **Appearance** settings trays, and **Custom Appearance** editor.
+- Bespoke **network popup** skins matching every theme.
+- Zero-delay Windows logon startup via Task Scheduler (`ONLOGON`, with `HKCU\...\Run` fallback) and a **Reduce animations** option in Settings.
+- Fixed YouTube non-music video title display and 13 GDI handle leaks in playback progress rendering.
 
 ## Install
 
 Download **LyricsMeter-Setup.exe**, run it and choose your settings. Right-click the meter to change them later.
 
-Prefer a portable copy? Download **LyricsMeter-v0.2.zip** from [the release](https://github.com/AryanSingh64/LyricsMeter/releases/latest), extract it and run **LyricsMeter.exe** on x64 Windows.
+Prefer a portable copy? Download **LyricsMeter-v0.4.zip** from [the release](https://github.com/AryanSingh64/LyricsMeter/releases/latest), extract it and run **LyricsMeter.exe** on x64 Windows.
 
 Lyrics availability depends on the song and provider. Playback controls depend on what the playing app exposes to Windows.
 

@@ -59,6 +59,20 @@ class SyncedScroll
                 using (var form = new MainForm())
                 using (var popup = new MusicPopup())
                 {
+                    Set(form,"_checkingMedia",true);
+                    Call(form,"ToggleSettingsPopup");
+                    var settings=Get<SettingsPopup>(form,"_settingsPopup");
+                    var option=Get<Control>(settings,"_transport");
+                    Check(option.Visible && !Get<bool>(form,"_showTransport"),"taskbar controls are opt-in");
+                    var click=new MouseEventArgs(MouseButtons.Left,1,5,5,0);
+                    Call(option,"OnMouseClick",click);
+                    Check(Get<bool>(form,"_showTransport"),"settings enables the taskbar controls");
+                    Set(form,"_showTransport",false);
+                    Call(form,"LoadPreferences");
+                    Check(Get<bool>(form,"_showTransport"),"taskbar control preference survives reload");
+                    Call(option,"OnMouseClick",click);
+                    Check(!Get<bool>(form,"_showTransport"),"settings can disable the controls");
+                    settings.Hide();
                     Set(form,"_palette",ThemePalette.For(3,false));Set(form,"_isLightTaskbar",false);
                     Color darkInk=(Color)Call(form,"GetSpeedTextColor",true,false);
                     Check(ThemePalette.Contrast(darkInk,Color.FromArgb(28,28,32))>=7,"light popup themes retain readable text on a dark taskbar");

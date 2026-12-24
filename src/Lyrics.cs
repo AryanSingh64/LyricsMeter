@@ -25,6 +25,41 @@ namespace LyricsMeter
         private static readonly Regex Timestamp = new Regex(@"\[(\d{1,4}):([0-5]\d(?:[.:]\d{1,3})?)\]");
         private static readonly Regex Offset = new Regex(@"\[offset:\s*([+-]?\d+)\]", RegexOptions.IgnoreCase);
 
+        private static readonly Regex PlaceholderLine = new Regex(
+            @"(?:没有填词|纯音乐|暂无歌词|请您欣赏|请欣赏|此歌曲|该歌曲|无歌词|纯音乐请欣赏|纯\s*音\s*乐|^\s*(?:no\s+lyrics?(?:\s+(?:available|found))?|instrumental(?:\s+track|\s+version)?|music\s+only)\s*$|(?:作\s*[词詞曲]|编\s*曲|制\s*作\s*人|混\s*音|母\s*带|录\s*音)\s*[:：])",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        internal static bool IsPlaceholder(string line)
+        {
+            if (string.IsNullOrWhiteSpace(line)) return true;
+            return PlaceholderLine.IsMatch(line.Trim());
+        }
+
+        internal static bool ContainsCjk(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return false;
+            foreach (char ch in text)
+                if ((ch >= '\u4E00' && ch <= '\u9FFF') || (ch >= '\u3400' && ch <= '\u4DBF') || (ch >= '\u3040' && ch <= '\u30FF'))
+                    return true;
+            return false;
+        }
+
+        internal static bool IsCjkOnly(Lyrics lyrics)
+        {
+            if (lyrics == null || lyrics.Rows == null || lyrics.Rows.Length == 0) return false;
+            int cjk = 0, latin = 0;
+            foreach (string row in lyrics.Rows)
+            {
+                if (string.IsNullOrWhiteSpace(row)) continue;
+                foreach (char ch in row)
+                {
+                    if ((ch >= '\u4E00' && ch <= '\u9FFF') || (ch >= '\u3400' && ch <= '\u4DBF')) cjk++;
+                    else if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')) latin++;
+                }
+            }
+            return cjk > 0 && latin == 0;
+        }
+
         internal static Lyrics Parse(string provider, string synced, string plain, string translated = null)
         {
             var lyrics = new Lyrics { Source = provider, Provider = "LyricsMeter", Text = (plain ?? "").Trim() };
@@ -35,7 +70,9 @@ namespace LyricsMeter
             if (string.IsNullOrWhiteSpace(lyrics.Text)) return null;
             lyrics.Rows = lyrics.Lines.Count > 0 ? lyrics.Lines.Values.ToArray()
                 : lyrics.Text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
-                    .Select(row => row.Trim()).Where(row => row.Length > 0).ToArray();
+                    .Select(row => row.Trim()).Where(row => row.Length > 0 && !IsPlaceholder(row)).ToArray();
+            if (lyrics.Rows.Length == 0) return null;
+            lyrics.Text = string.Join(Environment.NewLine, lyrics.Rows);
             return lyrics;
         }
 
@@ -52,7 +89,7 @@ namespace LyricsMeter
                 {
                     double time = 60 * int.Parse(stamp.Groups[1].Value)
                         + double.Parse(stamp.Groups[2].Value.Replace(':', '.'), CultureInfo.InvariantCulture) - offset / 1000.0;
-                    if (words.Length == 0) continue; // instrumental gap: keep the previous line visible
+                    if (words.Length == 0 || IsPlaceholder(words)) continue; // skip instrumental gaps & provider placeholders
                     if (!translation) lines[time] = words;
                     else if (lines.ContainsKey(time) && words.Length > 0 && lines[time] != words)
                         lines[time] += " / " + words;
@@ -131,12 +168,16 @@ namespace LyricsMeter
             string[] artists = ArtistCandidates(song, leadArtist);
             string songTitle = PrimaryTitle(song, leadArtist);
 
+            // Never return or cache a CJK-only lyric result for a non-CJK track/video.
+            bool queryHasCjk = Lyrics.ContainsCjk(song.Title) || Lyrics.ContainsCjk(song.Artist);
+
             // Browser metadata may describe any video. Never reuse loose cached
             // matches or title-only fallbacks without a verified track identity.
             if (song.IsBrowser && string.IsNullOrEmpty(selectedSource))
             {
                 if (string.IsNullOrWhiteSpace(leadArtist) || string.IsNullOrWhiteSpace(songTitle)) return null;
-                return await FindLrclibAsync(song, new[] { songTitle }, new[] { leadArtist }, leadArtist, token);
+                var yt = await FindLrclibAsync(song, new[] { songTitle }, new[] { leadArtist }, leadArtist, token);
+                return RejectBadLyric(yt, queryHasCjk);
             }
 
             // Manual source selection is exclusive. Only Auto may fall back.
@@ -147,13 +188,13 @@ namespace LyricsMeter
                 try { chosen = await FindFromAsync(preferred, song, songTitle, leadArtist, token); }
                 catch (OperationCanceledException) { throw; }
                 catch (Exception) { }
-                return chosen;
+                return RejectBadLyric(chosen, queryHasCjk);
             }
             else
             {
                 // Replay what this listener already got for this artist instead of
                 // walking every provider again.
-                Lyrics cached = UserProfile.CachedLyrics(CacheKey(song), "");
+                Lyrics cached = RejectBadLyric(UserProfile.CachedLyrics(CacheKey(song), ""), queryHasCjk);
                 if (cached != null) return cached;
 
                 // Learn the artist: the source that answered last time goes first.
@@ -211,8 +252,17 @@ namespace LyricsMeter
         /// Keeps what worked for this listener: the source is remembered per artist
         /// and the lyrics are cached so the next play is instant.
         /// </summary>
+        private static Lyrics RejectBadLyric(Lyrics lyrics, bool queryHasCjk)
+        {
+            if (lyrics == null || lyrics.Rows == null || lyrics.Rows.Length == 0) return null;
+            if (!queryHasCjk && Lyrics.IsCjkOnly(lyrics)) return null;
+            return lyrics;
+        }
+
         private static Lyrics Remember(PlayingMedia song, string leadArtist, Lyrics lyrics)
         {
+            bool queryHasCjk = song != null && (Lyrics.ContainsCjk(song.Title) || Lyrics.ContainsCjk(song.Artist));
+            lyrics = RejectBadLyric(lyrics, queryHasCjk);
             if (lyrics == null) return null;
             UserProfile.RememberSource(leadArtist, lyrics.Source);
             UserProfile.StoreLyrics(CacheKey(song), lyrics);
@@ -636,12 +686,27 @@ namespace LyricsMeter
             return Regex.Replace(text, @"^\s*(?:#+\s+|\(\d+\)\s+)", "");
         }
 
+        private static readonly Regex AudioExtension = new Regex(@"\.(?:mp3|flac|wav|m4a|aac|ogg|opus|wma|alac|aiff|ape)$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex LeadingTrackNumber = new Regex(@"^\s*(?:\d{1,2}\s*[-._)]\s*|\d{2}\s+)", RegexOptions.Compiled);
+
+        internal static string CleanLocalFilename(string text)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return "";
+            string value = AudioExtension.Replace(text.Trim(), "");
+            value = LeadingTrackNumber.Replace(value, "");
+            // Only convert underscores when the filename has few or no spaces
+            if (value.IndexOf('_') >= 0 && value.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Length <= 2)
+                value = value.Replace('_', ' ');
+            return Regex.Replace(value, @"\s+", " ").Trim();
+        }
+
         private static string CleanTitle(string title)
         {
             if (string.IsNullOrWhiteSpace(title)) return "";
             string text = System.Net.WebUtility.HtmlDecode(title);
             text = StripUploadPrefix(text);
-            text = Regex.Replace(text, @"(?i)\s*[-|\u2013\u2014]\s*(?:youtube(?: music)?|spotify|soundcloud)\s*$", "");
+            text = CleanLocalFilename(text);
+            text = Regex.Replace(text, @"(?i)\s*[-|\u2013\u2014]\s*(?:youtube(?: music)?|spotify|soundcloud|vlc media player|windows media player|foobar2000|musicbee|aimp|potplayer|winamp|mpv|mpc-hc|mpc-be)\s*$", "");
             text = Regex.Replace(text, @"\s*[\u2013\u2014]\s*", " - ");
             text = text.Replace('\u2013', '-').Replace('\u2014', '-').Replace('\u2212', '-').Replace('\uFF0D', '-')
                 .Replace('\uFF5C', '|').Replace('\uFF08', '(').Replace('\uFF09', ')')

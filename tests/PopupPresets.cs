@@ -93,6 +93,21 @@ class PopupPresets
                     }
                     lyricLabel.Text=originalLyric;
 
+                    if(theme==3)
+                    {
+                        Call(player,"ToggleNordicLyrics");
+                        Pump();
+                        Check(Get<bool>(player,"_nordicLyricsOpen"),"Nordic lyrics button opens the expanded lyric view");
+                        Check(!Get<Label>(player,"_lyricLine").Visible,"Nordic expanded lyrics are painted natively instead of using the inline label");
+                        bool openInside=true;
+                        foreach(Control control in player.Controls)if(control.Visible)
+                            openInside&=control.Left>=0&&control.Top>=0&&control.Right<=player.ClientSize.Width&&control.Bottom<=player.ClientSize.Height;
+                        Check(openInside,"Nordic expanded lyrics controls stay inside the card");
+                        Check(Get<Label>(player,"_title").Top<Get<Panel>(player,"_progress").Top,"Nordic expanded lyrics keeps metadata at the top");
+                        Call(player,"ToggleNordicLyrics");
+                        Pump();
+                        Check(!Get<bool>(player,"_nordicLyricsOpen")&&!Get<Label>(player,"_lyricLine").Visible,"Nordic lyrics button returns to the cover card");
+                    }
                     if(theme==4) {var artBounds=Get<Rectangle>(player,"_artBounds");Check(artBounds.Width==artBounds.Height,"Aurora displays an uncropped square album tile");}
                     if(theme==6)
                     {
@@ -102,6 +117,19 @@ class PopupPresets
                     }
                     if(theme==1)
                     {
+                        var glassArt=Get<Rectangle>(player,"_artBounds");
+                        Check(!glassArt.IsEmpty&&glassArt.Right<Get<Label>(player,"_title").Left,"Liquid Glass is horizontal with the album cover on the left");
+                        int closedHeight=player.ClientSize.Height;
+                        Call(player,"ToggleGlassLyrics");Pump();
+                        Check(Get<bool>(player,"_glassLyricsOpen")&&lyricLabel.Visible,"Liquid Glass Lyrics button reveals lyrics inside the transparent strip");
+                        Check(player.ClientSize.Height>closedHeight,"Liquid Glass lyrics unfold below the transport row");
+                        bool glassOpenInside=true;
+                        foreach(Control control in player.Controls)if(control.Visible)
+                            glassOpenInside&=control.Left>=0&&control.Top>=0&&control.Right<=player.ClientSize.Width&&control.Bottom<=player.ClientSize.Height;
+                        Check(glassOpenInside,"Liquid Glass expanded lyrics controls stay inside the card");
+                        Call(player,"ToggleGlassLyrics");Pump();
+                        Check(!Get<bool>(player,"_glassLyricsOpen")&&!lyricLabel.Visible&&player.ClientSize.Height==closedHeight,"Liquid Glass Lyrics button collapses back to the compact strip");
+                        player.Location=new Point(545,95);Pump();
                         Console.WriteLine("Native backdrop active: network="+Get<bool>(net,"_backdrop")+", player="+Get<bool>(player,"_backdrop"));
                         Check(Get<Bitmap>(net,"_backBuffer").GetPixel(0,0).A==0,"glass has clear corners");
                         Check(Get<Bitmap>(net,"_backBuffer").GetPixel(net.Width/2,net.Height/2).A<255||!Get<bool>(net,"_backdrop"),"glass preserves alpha when native backdrop is enabled");

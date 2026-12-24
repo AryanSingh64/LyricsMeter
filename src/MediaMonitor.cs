@@ -27,8 +27,8 @@ namespace LyricsMeter
             get
             {
                 string source = Source ?? "Media";
-                string[] ids = { "instagram", "tiktok", "youtubemusic", "youtube", "spotify", "applemusic", "itunes", "chrome", "msedge", "firefox", "brave", "opera", "vivaldi" };
-                string[] names = { "Instagram", "TikTok", "YouTube Music", "YouTube", "Spotify", "Apple Music", "Apple Music", "Chrome", "Edge", "Firefox", "Brave", "Opera", "Vivaldi" };
+                string[] ids = { "instagram", "tiktok", "youtubemusic", "youtube", "spotify", "applemusic", "itunes", "zunemusic", "wmplayer", "vlc", "foobar2000", "musicbee", "aimp", "potplayer", "winamp", "mpv", "mpc-hc", "mpc-be", "chrome", "msedge", "firefox", "brave", "opera", "vivaldi" };
+                string[] names = { "Instagram", "TikTok", "YouTube Music", "YouTube", "Spotify", "Apple Music", "Apple Music", "Media Player", "Windows Media Player", "VLC", "foobar2000", "MusicBee", "AIMP", "PotPlayer", "Winamp", "mpv", "MPC-HC", "MPC-BE", "Chrome", "Edge", "Firefox", "Brave", "Opera", "Vivaldi" };
                 for (int i = 0; i < ids.Length; i++)
                     if (source.IndexOf(ids[i], StringComparison.OrdinalIgnoreCase) >= 0) return names[i];
                 return source;
@@ -104,11 +104,11 @@ namespace LyricsMeter
             lock (_sessionLock) { Observe(null); _disposed = true; }
         }
 
-        internal async Task<PlayingMedia> GetNowPlayingAsync()
+        internal async Task<PlayingMedia> GetNowPlayingAsync(bool includePaused = false)
         {
             try
             {
-                PlayingMedia media = await ReadMediaSessionAsync().ConfigureAwait(false);
+                PlayingMedia media = await ReadMediaSessionAsync(includePaused).ConfigureAwait(false);
                 if (media != null) return media;
             }
             catch (Exception)
@@ -117,8 +117,43 @@ namespace LyricsMeter
                 _manager = null;
             }
 
-            string app = AudioPlayback.FindAudibleApp();
-            return app == null ? null : new PlayingMedia { Source = app };
+            int pid;
+            string app = AudioPlayback.FindAudibleApp(out pid);
+            if (app == null) return null;
+            return TryBuildLocalMedia(app, pid) ?? new PlayingMedia { Source = app };
+        }
+
+        private static readonly Regex LocalPlayerNames = new Regex(
+            @"^(?:vlc|wmplayer|foobar2000|musicbee|aimp|potplayermini64|potplayermini|potplayer|winamp|mpv|smplayer|mpc-hc64|mpc-hc|mpc-be64|mpc-be|microsoft\.media\.player|groove|mediaplayer)$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+        private static readonly Regex PlayerWindowSuffix = new Regex(
+            @"(?:\s*[-\u2013\u2014|]\s*(?:vlc media player|windows media player|musicbee|aimp|potplayer|winamp|mpv|smplayer|mpc-hc|mpc-be|media player)|\s*\[foobar2000[^\]]*\]|\s*-\s*foobar2000)\s*$",
+            RegexOptions.IgnoreCase | RegexOptions.Compiled);
+
+        private static PlayingMedia TryBuildLocalMedia(string processName, int pid)
+        {
+            if (string.IsNullOrWhiteSpace(processName) || pid <= 0 || !LocalPlayerNames.IsMatch(processName)) return null;
+            try
+            {
+                using (var proc = System.Diagnostics.Process.GetProcessById(pid))
+                {
+                    string raw = (proc.MainWindowTitle ?? "").Trim();
+                    if (raw.Length == 0) return null;
+                    string cleaned = PlayerWindowSuffix.Replace(raw, "").Trim();
+                    cleaned = LyricsLookup.CleanLocalFilename(cleaned);
+                    if (cleaned.Length == 0 || Regex.IsMatch(cleaned, @"^(?:vlc|foobar2000|musicbee|aimp|potplayer|winamp|windows media player|media player|mpv)$", RegexOptions.IgnoreCase))
+                        return null;
+                    string artist = "", title = cleaned;
+                    int split = cleaned.IndexOf(" - ", StringComparison.Ordinal);
+                    if (split > 0 && split + 3 < cleaned.Length)
+                    {
+                        artist = LyricsLookup.StripUploadPrefix(cleaned.Substring(0, split)).Trim();
+                        title = cleaned.Substring(split + 3).Trim();
+                    }
+                    return new PlayingMedia { Source = processName, Artist = artist, Title = title };
+                }
+            }
+            catch (Exception) { return null; }
         }
 
         internal static async Task<T> ReadOperationAsync<T>(IAsyncOperation<T> operation, CancellationToken token)
@@ -139,7 +174,7 @@ namespace LyricsMeter
             }
         }
 
-        private async Task<PlayingMedia> ReadMediaSessionAsync()
+        private async Task<PlayingMedia> ReadMediaSessionAsync(bool includePaused)
         {
             using (var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3)))
             {
@@ -148,14 +183,16 @@ namespace LyricsMeter
                         .ConfigureAwait(false);
 
                 var current = _manager.GetCurrentSession();
-                foreach (var session in new[] { current }.Concat(_manager.GetSessions()).Where(s => s != null).Distinct())
+                var sessions = new[] { current }.Concat(_manager.GetSessions()).Where(s => s != null).Distinct().ToArray();
+                foreach (bool paused in includePaused ? new[]{false,true} : new[]{false})
+                foreach (var session in sessions)
                 {
                     var media = new PlayingMedia();
                     double rate;
                     try
                     {
                         var info = session.GetPlaybackInfo();
-                        if (info.PlaybackStatus != GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
+                        if (info.PlaybackStatus != (paused ? GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused : GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing))
                             continue;
                         media.Session = session;
                         media.Source = session.SourceAppUserModelId;
@@ -170,7 +207,7 @@ namespace LyricsMeter
                         if (timeline.LastUpdatedTime.Year > 1970)
                         {
                             double elapsed = Math.Max(0, (DateTimeOffset.UtcNow - timeline.LastUpdatedTime).TotalSeconds);
-                            double position = (timeline.Position - timeline.StartTime).TotalSeconds + elapsed * rate;
+                            double position = (timeline.Position - timeline.StartTime).TotalSeconds + (paused ? 0 : elapsed * rate);
                             if (media.Duration > 0) position = Math.Min(media.Duration, position);
                             media.Position = Math.Max(0, position);
                         }
@@ -192,13 +229,17 @@ namespace LyricsMeter
                             media.Album = item.AlbumTitle;
                             media.Artwork = item.Thumbnail;
                             media.ArtworkRevision = ++_artworkRevision;
-                            if (!media.IsBrowser && string.IsNullOrWhiteSpace(media.Artist) && !string.IsNullOrEmpty(media.Title))
+                            if (!media.IsBrowser && !string.IsNullOrEmpty(media.Title))
                             {
-                                int split = media.Title.IndexOf(" - ", StringComparison.Ordinal);
-                                if (split > 0 && split + 3 < media.Title.Length)
+                                media.Title = LyricsLookup.CleanLocalFilename(media.Title);
+                                if (string.IsNullOrWhiteSpace(media.Artist))
                                 {
-                                    media.Artist = LyricsLookup.StripUploadPrefix(media.Title.Substring(0, split)).Trim();
-                                    media.Title = media.Title.Substring(split + 3).Trim();
+                                    int split = media.Title.IndexOf(" - ", StringComparison.Ordinal);
+                                    if (split > 0 && split + 3 < media.Title.Length)
+                                    {
+                                        media.Artist = LyricsLookup.StripUploadPrefix(media.Title.Substring(0, split)).Trim();
+                                        media.Title = media.Title.Substring(split + 3).Trim();
+                                    }
                                 }
                             }
                             _metadata = media;

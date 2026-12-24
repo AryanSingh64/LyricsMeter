@@ -9,6 +9,13 @@ namespace LyricsMeter
     {
         internal static string FindAudibleApp()
         {
+            int pid;
+            return FindAudibleApp(out pid);
+        }
+
+        internal static string FindAudibleApp(out int processId)
+        {
+            processId = 0;
             var enumerator = (IDeviceEnumerator)new DeviceEnumerator();
             IDeviceCollection devices = null;
             try
@@ -22,7 +29,7 @@ namespace LyricsMeter
                     try
                     {
                         devices.Item(i, out device);
-                        string app = FindOnDevice(device);
+                        string app = FindOnDevice(device, out processId);
                         if (app != null) return app;
                     }
                     catch (COMException) { } // Endpoint disconnected.
@@ -33,8 +40,9 @@ namespace LyricsMeter
             finally { Release(devices); Release(enumerator); }
         }
 
-        private static string FindOnDevice(IDevice device)
+        private static string FindOnDevice(IDevice device, out int processId)
         {
+            processId = 0;
             Guid id = typeof(ISessionManager).GUID;
             object manager = null;
             ISessions sessions = null;
@@ -63,7 +71,10 @@ namespace LyricsMeter
                         try
                         {
                             using (var process = Process.GetProcessById((int)pid))
+                            {
+                                processId = (int)pid;
                                 return process.ProcessName;
+                            }
                         }
                         catch (ArgumentException) { continue; }
                     }

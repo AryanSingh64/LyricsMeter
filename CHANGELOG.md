@@ -1,3 +1,14 @@
+# LyricsMeter v0.4
+
+- **Real-time Liquid Glass:** Keeps `WDA_EXCLUDEFROMCAPTURE` active while Liquid Glass is visible and refreshes the backdrop on the render timer (~30 fps / 28 ms throttle) instead of stalling on per-frame `DwmFlush()`, eliminating scroll lag and jitter. Slightly reduced blur radius (`11.5f * s` → `7.5f * s`).
+- **Aurora Vinyl overhaul:** Added one-click Light/Dark mode toggle (persisted in registry), minimal synced lyrics in compact view, Move/Pin controls in compact view, crisp pixel-snapped icons, true crescent moon geometry, and fixed tooltips.
+- **Glyph Radio overhaul:** 1:1 Braun/TE pocket radio aesthetic with red tuning needle scrubber, removed stray red LED progress bar, and added synced lyrics in a frosted pill inside the speaker grille.
+- **Cyber CD & Sunset Anime:** Static layer caching for lower CPU/RAM usage on the Y2K brutalist Cyber CD sleeve and a completely redesigned golden-hour anime Polaroid Sunset card.
+- **Settings & Custom Appearance:** Fixed hover image jitter, redesigned the Appearance tab with 3 glass trays, fixed `"Spacing"` label wrap, added `"Reduce animations"` toggle, and redesigned the Custom Appearance editor in an Apple-inspired style with wider labels and a colorful preview stage.
+- **Matching Network Popups:** Added bespoke skins in `FlyoutForm` matching Liquid Glass, Glyph, Aurora (Light/Dark), Cyber, Sunset, and Soft Knit.
+- **Faster Windows startup:** Instant Task Scheduler `ONLOGON` registration with `HKCU\...\Run` fallback.
+- **Reliability & media:** Fixed YouTube normal video titles inside the popup while keeping non-music videos from returning NetEase Chinese placeholder lyrics, improved local music fallback, and fixed 13 GDI handle leaks in `MusicPopup.PaintProgress`.
+
 # LyricsMeter v0.3
 
 - Redesigned Settings popup with a twilight landscape background, fixed anime nature banner cards, uniform edge-to-edge alignment, bottom-anchored sub-page resizing (never clips above the taskbar), and a clean Settings page (`Reset Session Stats`, `Open Task Manager`, `Start with Windows`, `Exit LyricsMeter`).
