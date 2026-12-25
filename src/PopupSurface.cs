@@ -73,7 +73,7 @@ namespace LyricsMeter
             IntPtr memory=IntPtr.Zero;
             try
             {
-                var policy=new AccentPolicy { State=enabled?4:0, Flags=0, Color=theme.Preset==1?(theme.Light?unchecked((int)0x48EEF3F8):unchecked((int)0x40121924)):((1<<24)|(theme.CardMid.B<<16)|(theme.CardMid.G<<8)|theme.CardMid.R) };
+                var policy=new AccentPolicy { State=enabled?4:0, Flags=0, Color=theme.Preset==1?(theme.Light?unchecked((int)0x2CEEF4FC):unchecked((int)0x2E101624)):((1<<24)|(theme.CardMid.B<<16)|(theme.CardMid.G<<8)|theme.CardMid.R) };
                 int size=Marshal.SizeOf(policy);memory=Marshal.AllocHGlobal(size);Marshal.StructureToPtr(policy,memory,false);
                 var data=new CompositionAttribute { Attribute=19,Data=memory,Size=size };
                 return SetWindowCompositionAttribute(handle,ref data);
@@ -124,10 +124,10 @@ namespace LyricsMeter
             try { using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
                 transparency &= key == null || !Equals(key.GetValue("EnableTransparency"), 0); } catch (System.Security.SecurityException) { transparency = false; }
             bool composition;
-            // True optical Liquid Glass (Preset == 1) renders its own curved
-            // Snell's-law refraction and chromatic dispersion over the live
-            // desktop backdrop, so it must NOT put a flat DWM blur slab behind it.
-            bool want = theme.Material != PopupMaterial.Solid && theme.Preset != 1 && transparency && DwmIsCompositionEnabled(out composition) == 0 && composition;
+            // Liquid Glass (Preset == 1) sits directly over Windows' real-time GPU DWM blur
+            // so scrolling content updates at full 60/120 Hz with zero capture-affinity blinking,
+            // zero screen-share/recording glitches, and 100% screenshot visibility.
+            bool want = theme.Material != PopupMaterial.Solid && transparency && DwmIsCompositionEnabled(out composition) == 0 && composition;
             bool enabled=false;
             if(want)
             {

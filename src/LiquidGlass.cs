@@ -495,9 +495,9 @@ namespace LyricsMeter
                 if (soft != null) soft.Dispose();
             }
 
-            // Fallback when no live screen capture is available (e.g. locked desktop):
-            // high-clarity glossy optical glass with curved specular highlights.
-            DrawCrystalGlass(g, bounds, radius, Color.FromArgb(182, 232, 255), Color.FromArgb(206, 186, 255), light, scale);
+            // Live GPU DWM blur sits underneath when no explicit preview bitmap is passed:
+            // render translucent Apple Liquid Glass optical glaze + meniscus + prismatic rim.
+            DrawCrystalGlass(g, bounds, radius, Color.FromArgb(182, 232, 255), Color.FromArgb(206, 186, 255), light, scale, true);
         }
 
         private static Bitmap SoftenBackdrop(Bitmap src, int factor)
@@ -929,7 +929,7 @@ namespace LyricsMeter
         /// streak, short side glints and corner specular crescents.
         /// </summary>
         internal static void DrawCrystalGlass(Graphics g, RectangleF bounds, float radius,
-            Color accentLeft, Color accentRight, bool light, float scale)
+            Color accentLeft, Color accentRight, bool light, float scale, bool liveBackdrop = false)
         {
             if (bounds.Width < 2f || bounds.Height < 2f) return;
             float s = Math.Max(1f, scale);
@@ -942,10 +942,15 @@ namespace LyricsMeter
                 var state = g.Save();
                 g.SetClip(path, CombineMode.Intersect);
 
-                // 1b. Soft translucent glass body (keeps text crisp in Reduce animations / fallback mode).
+                // 1b. Translucent optical glass glaze — ultra-clear when sitting over live GPU DWM blur,
+                // weighted frosted body when in Reduce animations / static fallback mode.
                 using (var body = new LinearGradientBrush(bounds,
-                    light ? Color.FromArgb(220, 246, 248, 255) : Color.FromArgb(204, 22, 26, 40),
-                    light ? Color.FromArgb(204, 228, 234, 248) : Color.FromArgb(218, 12, 15, 26), 125f))
+                    liveBackdrop
+                        ? (light ? Color.FromArgb(62, 246, 250, 255) : Color.FromArgb(68, 18, 24, 38))
+                        : (light ? Color.FromArgb(220, 246, 248, 255) : Color.FromArgb(204, 22, 26, 40)),
+                    liveBackdrop
+                        ? (light ? Color.FromArgb(44, 222, 232, 250) : Color.FromArgb(92, 10, 14, 26))
+                        : (light ? Color.FromArgb(204, 228, 234, 248) : Color.FromArgb(218, 12, 15, 26)), 125f))
                     g.FillPath(body, path);
 
                 // 2. Top meniscus: thin broken specular streak near the upper lip.
