@@ -75,6 +75,12 @@ class UpdatesTest
             Check(!state.ShouldNotify(update)&&UpdateClient.Parse(state.Pending,new Version(0,3))!=null,"dismissal persists across restarts while the red-dot release remains cached");
             update.Tag="v0.5.0";Check(state.ShouldNotify(update),"a later version may show one new notice");
             state.Automatic=false;state.Save(key);Check(!UpdateState.Load(key).Due(now.AddDays(1)),"automatic checks can be disabled");
+            using(var notice=new UpdateNotice("0.4.4"))
+            {
+                notice.DownloadProgress(42);
+                notice.Retry("Retry test");
+                Check(notice.ClientSize.Width>0,"update notice constructs cleanly without resize crash");
+            }
             return 0;
         }
         catch(Exception e){Console.Error.WriteLine(e);return 1;}

@@ -82,7 +82,7 @@ namespace LyricsMeter
 
         private static void RoundControl(Control c, float radius)
         {
-            if (c.Width < 1 || c.Height < 1) return;
+            if (c == null || c.IsDisposed || c.Width < 1 || c.Height < 1) return;
             var old = c.Region;
             using (var path = LiquidGlass.RoundedRect(new RectangleF(0, 0, c.Width, c.Height), radius))
                 c.Region = new Region(path);
