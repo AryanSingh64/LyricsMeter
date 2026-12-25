@@ -5,7 +5,7 @@
 
 <p align="center">
   <a href="https://github.com/AryanSingh64/LyricsMeter/releases/latest/download/LyricsMeter-Setup.exe">
-    <img src="https://img.shields.io/badge/DOWNLOAD_v0.4_FOR_WINDOWS-2EA043?style=for-the-badge&logo=windows&logoColor=white" height="44" alt="Download LyricsMeter v0.4 for Windows">
+    <img src="https://img.shields.io/badge/DOWNLOAD_v0.4.4_FOR_WINDOWS-2EA043?style=for-the-badge&logo=windows&logoColor=white" height="44" alt="Download LyricsMeter v0.4.4 for Windows">
   </a>
   &nbsp;&nbsp;
   <a href="https://github.com/AryanSingh64/LyricsMeter/stargazers">
@@ -62,14 +62,14 @@ Eight built-in presets under **Theme** plus a full **Theme → Customize...** ed
 
 ---
 
-## What's New in v0.4
+## What's New in v0.4.4
 
-- **Smoother Liquid Glass** — No more lag or jitter when scrolling behind the popup, with a cleaner, slightly lighter blur.
+- **Smoother Liquid Glass everywhere** — Both the music player and network popup now refresh live in real time without lag, jitter, or stuck backgrounds.
+- **Easy in-app updates** — Opening the main menu silently checks for updates automatically, puts a clear red dot on **Settings →** and the bottom version pill when one is out, and adds a **Check for updates** button + auto-check toggle inside Settings.
 - **Aurora Vinyl upgrades** — One-click Light/Dark mode toggle, minimal lyrics inside the compact player, move & pin buttons, and sharper icons.
 - **Glyph Radio refresh** — Cleaner pocket-radio look with a red tuning needle, synced lyrics inside the top speaker grille, and the stray red line removed.
 - **Redesigned Sunset & lighter Cyber** — Brand-new golden-hour anime Polaroid card for Sunset, plus smoother performance on Cyber.
 - **Better Settings & Appearance** — Redesigned Appearance tabs, a cleaner custom theme editor, fixed hover jitter, and a new **Reduce animations** option.
-- **Matching network popups** — Upload/download popups match whichever player theme you pick.
 - **Faster startup & smarter lyrics** — Starts right away with Windows, handles regular YouTube videos without weird placeholder lyrics, supports local music players, and fixes memory leaks.
 
 See [CHANGELOG.md](CHANGELOG.md) for full release history.
@@ -83,13 +83,13 @@ See [CHANGELOG.md](CHANGELOG.md) for full release history.
     <img src="https://img.shields.io/badge/DOWNLOAD_INSTALLER_(LyricsMeter--Setup.exe)-2EA043?style=for-the-badge&logo=windows&logoColor=white" height="38" alt="Download LyricsMeter-Setup.exe">
   </a>
   &nbsp;
-  <a href="https://github.com/AryanSingh64/LyricsMeter/releases/latest/download/LyricsMeter-v0.4.zip">
-    <img src="https://img.shields.io/badge/PORTABLE_ZIP_(v0.4)-3B82F6?style=for-the-badge&logo=files&logoColor=white" height="38" alt="Download portable LyricsMeter-v0.4.zip">
+  <a href="https://github.com/AryanSingh64/LyricsMeter/releases/latest/download/LyricsMeter-v0.4.4.zip">
+    <img src="https://img.shields.io/badge/PORTABLE_ZIP_(v0.4.4)-3B82F6?style=for-the-badge&logo=files&logoColor=white" height="38" alt="Download portable LyricsMeter-v0.4.4.zip">
   </a>
 </p>
 
 - **Installer:** Download **LyricsMeter-Setup.exe**, run it, and pick your settings. Right-click the taskbar meter anytime to customize.
-- **Portable:** Download **LyricsMeter-v0.4.zip** from the [latest release](https://github.com/AryanSingh64/LyricsMeter/releases/latest), extract, and run `LyricsMeter.exe` on x64 Windows.
+- **Portable:** Download **LyricsMeter-v0.4.4.zip** from the [latest release](https://github.com/AryanSingh64/LyricsMeter/releases/latest), extract, and run `LyricsMeter.exe` on x64 Windows.
 
 Lyrics availability depends on the song and provider. Playback controls depend on what the playing app exposes to Windows.
 
