@@ -19,6 +19,42 @@ namespace LyricsMeter
         [DllImport("dwmapi.dll")] private static extern int DwmIsCompositionEnabled(out bool enabled);
         [DllImport("dwmapi.dll")] private static extern int DwmFlush();
         [DllImport("user32.dll")] [return:MarshalAs(UnmanagedType.Bool)] private static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint affinity);
+        [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
+        [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder sb, int max);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder sb, int max);
+
+        /// <summary>
+        /// True while the user is holding Win/PrintScreen or a Windows screenshot host is active,
+        /// so temporary capture-exclusion never hides Liquid Glass during screenshots.
+        /// </summary>
+        internal static bool IsScreenshotInProgress()
+        {
+            try
+            {
+                if ((GetAsyncKeyState(0x2C) & 0x8000) != 0) return true; // VK_SNAPSHOT (PrintScreen)
+                if ((GetAsyncKeyState(0x5B) & 0x8000) != 0 || (GetAsyncKeyState(0x5C) & 0x8000) != 0) return true; // LWIN / RWIN (Win+Shift+S)
+                IntPtr fg = GetForegroundWindow();
+                if (fg != IntPtr.Zero)
+                {
+                    var cls = new System.Text.StringBuilder(64);
+                    GetClassName(fg, cls, cls.Capacity);
+                    string c = cls.ToString();
+                    if (c.IndexOf("ScreenClip", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        c.IndexOf("Snipping", StringComparison.OrdinalIgnoreCase) >= 0)
+                        return true;
+                    var title = new System.Text.StringBuilder(96);
+                    GetWindowText(fg, title, title.Capacity);
+                    string t = title.ToString();
+                    if (t.IndexOf("Snipping Tool", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        t.IndexOf("Snip & Sketch", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        t.IndexOf("Screen Snip", StringComparison.OrdinalIgnoreCase) >= 0)
+                        return true;
+                }
+            }
+            catch (Exception) { }
+            return false;
+        }
         [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
         [DllImport("gdi32.dll")] private static extern IntPtr CreateDIBSection(IntPtr hdc, ref BitmapInfo info, uint usage, out IntPtr bits, IntPtr section, uint offset);
         [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr hdc, IntPtr o);

@@ -18,7 +18,7 @@ namespace LyricsMeter
         private bool _glassExcluded;
         private readonly System.Diagnostics.Stopwatch _glassClock = System.Diagnostics.Stopwatch.StartNew();
         private long _glassBackdropMs = -100000;
-        private readonly Timer _glassTimer = new Timer { Interval = 33 };
+        private readonly Timer _glassTimer = new Timer { Interval = 140 };
         private Point _glassBackdropLoc = new Point(int.MinValue, int.MinValue);
         private bool _backdrop;
         private float _dpiScale = 1;
@@ -65,13 +65,14 @@ namespace LyricsMeter
         }
         private void SyncGlassCaptureAffinity()
         {
-            bool want = Visible && !_externalBackdrop && !_reduceAnimations && IsLiquidGlass(P) && IsHandleCreated;
-            if (want == _glassExcluded) return;
-            _glassExcluded = PopupSurface.SetCaptureExclusion(this, want) && want;
+            // Keep WDA_NONE (0) so screenshots, Snipping Tool, and screen recorders always capture the network popup.
+            if (!_glassExcluded) return;
+            PopupSurface.SetCaptureExclusion(this, false);
+            _glassExcluded = false;
         }
         private void UpdateGlassTimer()
         {
-            bool run = Visible && !_externalBackdrop && !_reduceAnimations && IsLiquidGlass(P) && _glassExcluded;
+            bool run = Visible && !_externalBackdrop && !_reduceAnimations && IsLiquidGlass(P);
             if (run) { if (!_glassTimer.Enabled) _glassTimer.Start(); }
             else if (_glassTimer.Enabled) _glassTimer.Stop();
         }
@@ -168,17 +169,20 @@ namespace LyricsMeter
             if (isLiquid && !_externalBackdrop && !_reduceAnimations && IsHandleCreated)
             {
                 SyncGlassCaptureAffinity();
-                long now = _glassClock.ElapsedMilliseconds;
-                bool moved = Location != _glassBackdropLoc || _glassBackdrop == null || _glassBackdrop.Size != _backBuffer.Size;
-                if (moved || (_glassExcluded && now - _glassBackdropMs >= 28))
+                if (!PopupSurface.IsScreenshotInProgress())
                 {
-                    var captured = PopupSurface.CaptureBehind(this, _glassExcluded);
-                    if (captured != null)
+                    long now = _glassClock.ElapsedMilliseconds;
+                    bool moved = Location != _glassBackdropLoc || _glassBackdrop == null || _glassBackdrop.Size != _backBuffer.Size;
+                    if (moved || now - _glassBackdropMs >= 120)
                     {
-                        if (_glassBackdrop != null) _glassBackdrop.Dispose();
-                        _glassBackdrop = captured;
-                        _glassBackdropLoc = Location;
-                        _glassBackdropMs = now;
+                        var captured = PopupSurface.CaptureBehind(this, false);
+                        if (captured != null)
+                        {
+                            if (_glassBackdrop != null) _glassBackdrop.Dispose();
+                            _glassBackdrop = captured;
+                            _glassBackdropLoc = Location;
+                            _glassBackdropMs = now;
+                        }
                     }
                 }
             }

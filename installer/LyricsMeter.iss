@@ -1,9 +1,9 @@
 [Setup]
 AppId=LyricsMeter
 AppName=LyricsMeter
-AppVersion=0.4.4
-AppVerName=LyricsMeter v0.4.4
-VersionInfoVersion=0.4.4.0
+AppVersion=0.4.5
+AppVerName=LyricsMeter v0.4.5
+VersionInfoVersion=0.4.5.0
 PrivilegesRequired=lowest
 DefaultDirName={localappdata}\Programs\LyricsMeter
 DisableDirPage=no
