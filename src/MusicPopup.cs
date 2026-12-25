@@ -352,6 +352,9 @@ namespace LyricsMeter
                 _media = null;
                 DropCardSurface();
                 DropGlassBackdrop();
+                _glassHoverAmt = 0f;
+                _glassHoverActive = false;
+                PopupSurface.TrimGlassCacheIfIdle(_reduceAnimations);
                 _glassExcluded = false;
                 if (IsHandleCreated) PopupSurface.SetCaptureExclusion(this, false);
                 RadioGlyphCard.ReleaseCache();
@@ -443,10 +446,9 @@ namespace LyricsMeter
                     g.DrawImageUnscaled(_cardSurface,0,0);
                     g.CompositingMode=CompositingMode.SourceOver;
                     g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
-                    if(IsLiquidGlassCard(_theme)&&!_reduceAnimations&&!SystemInformation.HighContrast)
+                    if(IsLiquidGlassCard(_theme)&&!_reduceAnimations&&!SystemInformation.HighContrast&&_glassHoverAmt>0.008f)
                     {
-                        float glassR=_theme.Radius*_scale;
-                        LiquidGlass.DrawLiquidShimmer(g,new RectangleF(.5f,.5f,Width-1,Height-1),glassR,_clock.Elapsed.TotalSeconds,_scale,_theme.Light);
+                        LiquidGlass.DrawHoverGlint(g,new RectangleF(.5f,.5f,Width-1,Height-1),_theme.Radius*_scale,_glassHoverPos,_glassHoverAmt,_scale,_theme.Light);
                     }
                     if(IsVinylCard(_theme))
                     {
@@ -629,13 +631,16 @@ namespace LyricsMeter
             var data=bitmap.LockBits(new Rectangle(Point.Empty,bitmap.Size),ImageLockMode.ReadWrite,PixelFormat.Format32bppPArgb);
             try
             {
-                byte[] bytes=new byte[data.Stride*bitmap.Height];System.Runtime.InteropServices.Marshal.Copy(data.Scan0,bytes,0,bytes.Length);
-                for(int y=first;y<bitmap.Height;y++)
+                int rowLen = bitmap.Width * 4;
+                byte[] rowBuf = new byte[rowLen];
+                for (int y = first; y < bitmap.Height; y++)
                 {
-                    float t=(y-first)/(float)Math.Max(1,fadeRows-1),opacity=1-t*t*(3-2*t);
-                    for(int x=0;x<bitmap.Width;x++)for(int k=0;k<4;k++){int i=y*data.Stride+x*4+k;bytes[i]=(byte)Math.Round(bytes[i]*opacity);}
+                    float t = (y - first) / (float)Math.Max(1, fadeRows - 1), opacity = 1 - t * t * (3 - 2 * t);
+                    IntPtr rowPtr = IntPtr.Add(data.Scan0, y * data.Stride);
+                    System.Runtime.InteropServices.Marshal.Copy(rowPtr, rowBuf, 0, rowLen);
+                    for (int i = 0; i < rowLen; i++) rowBuf[i] = (byte)Math.Round(rowBuf[i] * opacity);
+                    System.Runtime.InteropServices.Marshal.Copy(rowBuf, 0, rowPtr, rowLen);
                 }
-                System.Runtime.InteropServices.Marshal.Copy(bytes,0,data.Scan0,bytes.Length);
             }
             finally{bitmap.UnlockBits(data);}
         }
@@ -1182,6 +1187,9 @@ namespace LyricsMeter
         }
         private bool _externalPreviewBackdrop;
         private bool _glassExcluded;
+        private float _glassHoverAmt;
+        private PointF _glassHoverPos;
+        private bool _glassHoverActive;
 
         private void SyncGlassCaptureAffinity()
         {
@@ -1240,7 +1248,7 @@ namespace LyricsMeter
                         BeginInvoke((Action)(() =>
                         {
                             _capturingBackdrop = false;
-                            if (IsDisposed || _externalPreviewBackdrop || bmp == null) { if (bmp != null) bmp.Dispose(); return; }
+                            if (IsDisposed || !Visible || _externalPreviewBackdrop || bmp == null) { if (bmp != null) bmp.Dispose(); return; }
                             var prev = _glassBackdrop;
                             _glassBackdrop = bmp;
                             _glassBackdropLoc = loc;
@@ -1380,10 +1388,33 @@ namespace LyricsMeter
                     float ps=Math.Max(1f,Math.Min(Width,Height)/34f);
                     using(var path=LiquidGlass.RoundedRect(bounds,bounds.Height/2f))
                     using(var face=new LinearGradientBrush(bounds,
-                        Color.FromArgb(_pressed?92:_hover?82:54,255,255,255),
-                        Color.FromArgb(_pressed?56:_hover?48:28,220,235,255),95f))
-                    using(var rim=new Pen(Color.FromArgb(_hover?165:110,255,255,255),Math.Max(1f,ps)))
-                    { g.FillPath(face,path);g.DrawPath(rim,path); }
+                        Color.FromArgb(_pressed?108:_hover?96:56,255,255,255),
+                        Color.FromArgb(_pressed?64:_hover?56:28,214,234,255),115f))
+                    using(var rim=new Pen(Color.FromArgb(_hover?220:120,255,255,255),Math.Max(1f,(_hover?1.25f:1f)*ps)))
+                    {
+                        g.FillPath(face,path);
+                        g.DrawPath(rim,path);
+                    }
+                    if(_hover&&!_pressed)
+                    {
+                        var inner=RectangleF.Inflate(bounds,-1.5f*ps,-1.5f*ps);
+                        if(inner.Width>6&&inner.Height>6)
+                        using(var ip=LiquidGlass.RoundedRect(inner,inner.Height/2f))
+                        using(var topGlow=new LinearGradientBrush(inner,Color.FromArgb(120,255,255,255),Color.Transparent,90f))
+                        using(var ipen=new Pen(topGlow,Math.Max(0.9f,ps)))
+                            g.DrawPath(ipen,ip);
+                    }
+                }
+                else if(liquid&&(_hover||_pressed))
+                {
+                    float ps=Math.Max(1f,Math.Min(Width,Height)/38f);
+                    using(var path=LiquidGlass.RoundedRect(bounds,bounds.Height/2f))
+                    using(var face=new LinearGradientBrush(bounds,
+                        Color.FromArgb(_pressed?76:54,255,255,255),
+                        Color.FromArgb(_pressed?40:24,196,226,255),120f))
+                    using(var rim=new LinearGradientBrush(bounds,Color.FromArgb(_pressed?185:155,255,255,255),Color.FromArgb(72,190,228,255),135f))
+                    using(var rpen=new Pen(rim,Math.Max(0.9f,ps)))
+                    { g.FillPath(face,path);g.DrawPath(rpen,path); }
                 }
                 else if(!liquid&&(_primary||(classic&&_raised)))
                 {
@@ -2690,8 +2721,9 @@ namespace LyricsMeter
                 (IsVinylCard(_theme) && (_playing || _vinylHovered || _vinylExpand > 0.002f)) ||
                 (IsCyberDiscCard(_theme) && _playing) ||
                 (IsRadioGlyphCard(_theme) && (_radioHovered || _radioHoverAmt > 0.005f)) ||
+                (IsLiquidGlassCard(_theme) && (_glassHoverActive || _glassHoverAmt > 0.008f)) ||
                 LyricMoving() || NordicLyricMoving());
-            int desiredMs = highFreq ? 15 : 33;
+            int desiredMs = highFreq ? 15 : (IsLiquidGlassCard(_theme) && !_playing && !ProgressMoving() && !LyricMoving() ? 66 : 33);
             if (_renderTimer.Interval != desiredMs) _renderTimer.Interval = desiredMs;
             bool run = Visible && !_preview && MotionActive();
             if (run) { if (!_renderTimer.Enabled) _renderTimer.Start(); }
@@ -2775,6 +2807,27 @@ namespace LyricsMeter
             }
             else if (IsLiquidGlassCard(_theme) && !_reduceAnimations && !_externalPreviewBackdrop && !_preview && !SystemInformation.HighContrast)
             {
+                // Cursor-reactive optical hover glint (zero auto-drift left-right band).
+                Point cp = PointToClient(System.Windows.Forms.Cursor.Position);
+                bool inside = Visible && ClientRectangle.Contains(cp);
+                _glassHoverActive = inside;
+                float targetAmt = inside ? 1f : 0f;
+                if (inside)
+                {
+                    if (_glassHoverAmt < 0.02f) _glassHoverPos = new PointF(cp.X, cp.Y);
+                    else
+                    {
+                        float pk = (float)(1.0 - Math.Exp(-dt / 55.0));
+                        _glassHoverPos = new PointF(
+                            _glassHoverPos.X + (cp.X - _glassHoverPos.X) * pk,
+                            _glassHoverPos.Y + (cp.Y - _glassHoverPos.Y) * pk);
+                    }
+                }
+                float ak = (float)(1.0 - Math.Exp(-dt / (inside ? 95.0 : 210.0)));
+                _glassHoverAmt += (targetAmt - _glassHoverAmt) * ak;
+                if (Math.Abs(targetAmt - _glassHoverAmt) < 0.006f) _glassHoverAmt = targetAmt;
+                int desiredMs = (_glassHoverActive || _glassHoverAmt > 0.008f) ? 16 : (!_playing && !ProgressMoving() && !LyricMoving() ? 66 : 33);
+                if (_renderTimer.Interval != desiredMs) _renderTimer.Interval = desiredMs;
                 // Non-blocking targeted PrintWindow capture: real Snell's-law refraction,
                 // zero WDA_EXCLUDEFROMCAPTURE, zero blinking in OBS/Discord, 100% screenshotable!
                 RefreshGlassBackdrop(false);

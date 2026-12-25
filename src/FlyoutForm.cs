@@ -20,7 +20,10 @@ namespace LyricsMeter
         private long _glassBackdropMs = -100000;
         private Point _glassBackdropLoc = new Point(int.MinValue, int.MinValue);
         private readonly System.Diagnostics.Stopwatch _shimmerClock = System.Diagnostics.Stopwatch.StartNew();
-        private readonly Timer _shimmerTimer = new Timer { Interval = 33 };
+        private readonly Timer _shimmerTimer = new Timer { Interval = 85 };
+        private float _glassHoverAmt;
+        private PointF _glassHoverPos;
+        private long _lastHoverTickMs;
         private bool _backdrop;
         private float _dpiScale = 1;
         private double _down, _up, _peakDown, _peakUp;
@@ -37,7 +40,31 @@ namespace LyricsMeter
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
             AutoScaleMode = AutoScaleMode.None; TopMost = true; BackColor = Color.Black;
             AccessibleName = "Network speeds"; UpdateMetrics();
-            _shimmerTimer.Tick += (s, e) => { if (Visible && IsLiquidGlass(P) && !_reduceAnimations && !_externalBackdrop) DrawFrame(); else _shimmerTimer.Stop(); };
+            _shimmerTimer.Tick += (s, e) =>
+            {
+                if (!Visible || !IsLiquidGlass(P) || _reduceAnimations || _externalBackdrop) { _shimmerTimer.Stop(); return; }
+                long now = _shimmerClock.ElapsedMilliseconds;
+                float dt = _lastHoverTickMs > 0 ? Math.Max(1f, Math.Min(64f, now - _lastHoverTickMs)) : 16f;
+                _lastHoverTickMs = now;
+                Point cp = PointToClient(Cursor.Position);
+                bool inside = ClientRectangle.Contains(cp);
+                float targetAmt = inside ? 1f : 0f;
+                if (inside)
+                {
+                    if (_glassHoverAmt < 0.02f) _glassHoverPos = new PointF(cp.X, cp.Y);
+                    else
+                    {
+                        float pk = (float)(1.0 - Math.Exp(-dt / 55.0));
+                        _glassHoverPos = new PointF(_glassHoverPos.X + (cp.X - _glassHoverPos.X) * pk, _glassHoverPos.Y + (cp.Y - _glassHoverPos.Y) * pk);
+                    }
+                }
+                float ak = (float)(1.0 - Math.Exp(-dt / (inside ? 95.0 : 210.0)));
+                _glassHoverAmt += (targetAmt - _glassHoverAmt) * ak;
+                if (Math.Abs(targetAmt - _glassHoverAmt) < 0.006f) _glassHoverAmt = targetAmt;
+                int want = (inside || _glassHoverAmt > 0.008f) ? 16 : 85;
+                if (_shimmerTimer.Interval != want) _shimmerTimer.Interval = want;
+                DrawFrame();
+            };
             VisibleChanged += (s, e) =>
             {
                 SyncGlassCaptureAffinity();
@@ -50,7 +77,10 @@ namespace LyricsMeter
                 else
                 {
                     _shimmerTimer.Stop();
+                    _glassHoverAmt = 0f;
+                    _lastHoverTickMs = 0;
                     if (!_externalBackdrop) DropGlassBackdrop();
+                    PopupSurface.TrimGlassCacheIfIdle(_reduceAnimations);
                 }
             };
         }
@@ -192,7 +222,7 @@ namespace LyricsMeter
                                 BeginInvoke((Action)(() =>
                                 {
                                     _capturingBackdrop = false;
-                                    if (IsDisposed || _externalBackdrop || bmp == null) { if (bmp != null) bmp.Dispose(); return; }
+                                    if (IsDisposed || !Visible || _externalBackdrop || bmp == null) { if (bmp != null) bmp.Dispose(); return; }
                                     var prev = _glassBackdrop;
                                     _glassBackdrop = bmp;
                                     _glassBackdropLoc = loc;
@@ -222,8 +252,8 @@ namespace LyricsMeter
                     else
                         LiquidGlass.DrawLiquidGlassLens(g, _backBuffer, _glassBackdrop,
                             new RectangleF(.5f, .5f, Width - 1, Height - 1), glassR, t.Light, _dpiScale);
-                    if (!_reduceAnimations)
-                        LiquidGlass.DrawLiquidShimmer(g, new RectangleF(.5f, .5f, Width - 1, Height - 1), glassR, _shimmerClock.Elapsed.TotalSeconds, _dpiScale, t.Light);
+                    if (!_reduceAnimations && _glassHoverAmt > 0.008f)
+                        LiquidGlass.DrawHoverGlint(g, new RectangleF(.5f, .5f, Width - 1, Height - 1), glassR, _glassHoverPos, _glassHoverAmt, _dpiScale, t.Light);
                     g.ScaleTransform(_dpiScale, _dpiScale);
                     DrawLiquidGlassNetwork(g, t, w, h);
                 }

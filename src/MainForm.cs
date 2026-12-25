@@ -41,7 +41,7 @@ namespace LyricsMeter
         private const string RUN_KEY = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string PREF_KEY = @"Software\LyricsMeter";
         private const string APP_NAME = "LyricsMeter";
-        private const string DISPLAY_NAME = APP_NAME + " v0.4.8";
+        private const string DISPLAY_NAME = APP_NAME + " v0.4.9";
         // The taskbar widget does not take focus, so menu deactivation alone can miss outside clicks.
         private delegate IntPtr MouseHook(int code, IntPtr message, IntPtr data);
         [DllImport("user32.dll", SetLastError = true)]
@@ -67,6 +67,19 @@ namespace LyricsMeter
                 _hook = SetWindowsHookEx(14, _outsideClick, GetModuleHandle(null), 0);
             }
             else if (!needed && _hook != IntPtr.Zero) RemoveOutsideClickHook();
+            bool anyPopupOpen = (_flyout != null && _flyout.Visible)
+                || (_musicPopup != null && _musicPopup.Visible)
+                || (_settingsPopup != null && _settingsPopup.Visible);
+            if (!anyPopupOpen && _reduceAnimations && _settingsPopup != null && !_settingsPopup.IsDisposed && IsHandleCreated)
+            {
+                var toDispose = _settingsPopup;
+                _settingsPopup = null;
+                BeginInvoke((Action)(() =>
+                {
+                    try { if (!toDispose.IsDisposed) toDispose.Dispose(); } catch (Exception) { }
+                    PopupSurface.TrimGlassCacheIfIdle(true);
+                }));
+            }
         }
 
         private void RemoveOutsideClickHook()
@@ -494,6 +507,14 @@ namespace LyricsMeter
             // Initial placement and first render
             PositionWidget(true);
             InitializeUpdates();
+            var startupTrim = new Timer { Interval = 2500 };
+            startupTrim.Tick += (s, e) =>
+            {
+                startupTrim.Stop();
+                startupTrim.Dispose();
+                PopupSurface.TrimGlassCacheIfIdle(_reduceAnimations);
+            };
+            startupTrim.Start();
         }
 
         private static Icon LoadAppIcon()
@@ -808,6 +829,7 @@ namespace LyricsMeter
                     _reduceAnimations = val;
                     if (_musicPopup != null && !_musicPopup.IsDisposed) _musicPopup.SetReduceAnimations(val);
                     if (_flyout != null && !_flyout.IsDisposed) _flyout.SetReduceAnimations(val);
+                    if (val) PopupSurface.TrimGlassCacheIfIdle(true);
                     SavePreferences();
                     SyncSettingsPopup();
                 };

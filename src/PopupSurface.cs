@@ -19,6 +19,8 @@ namespace LyricsMeter
         [DllImport("dwmapi.dll")] private static extern int DwmIsCompositionEnabled(out bool enabled);
         [DllImport("dwmapi.dll")] private static extern int DwmFlush();
         [DllImport("user32.dll")] [return:MarshalAs(UnmanagedType.Bool)] private static extern bool SetWindowDisplayAffinity(IntPtr hwnd, uint affinity);
+        [DllImport("kernel32.dll")] private static extern IntPtr GetCurrentProcess();
+        [DllImport("kernel32.dll")] [return:MarshalAs(UnmanagedType.Bool)] private static extern bool SetProcessWorkingSetSize(IntPtr hProcess, IntPtr minSize, IntPtr maxSize);
         [DllImport("user32.dll")] private static extern short GetAsyncKeyState(int vKey);
         [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
         [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder sb, int max);
@@ -60,6 +62,8 @@ namespace LyricsMeter
         [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hWnd);
         [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
         [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hWnd, uint cmd);
+        [DllImport("user32.dll")] private static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+        [DllImport("user32.dll")] [return:MarshalAs(UnmanagedType.Bool)] private static extern bool GetLayeredWindowAttributes(IntPtr hWnd, out uint crKey, out byte bAlpha, out uint dwFlags);
         [DllImport("user32.dll")] private static extern bool PrintWindow(IntPtr hWnd, IntPtr hdcBlt, uint flags);
         [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out NativeRect rect, int size);
         [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
@@ -68,24 +72,96 @@ namespace LyricsMeter
 
         private static readonly uint SelfPid = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
         private static readonly object WallpaperLock = new object();
+        private static readonly object CaptureLock = new object();
         private static string _wallpaperPath = "";
         private static Bitmap _wallpaperBmp;
+        private static Bitmap _captureScratch;
+
+        internal static void ReleaseCaptureCache()
+        {
+            lock (WallpaperLock)
+            {
+                if (_wallpaperBmp != null) { _wallpaperBmp.Dispose(); _wallpaperBmp = null; _wallpaperPath = ""; }
+            }
+            lock (CaptureLock)
+            {
+                if (_captureScratch != null) { _captureScratch.Dispose(); _captureScratch = null; }
+            }
+            if (_knit != null) { _knit.Dispose(); _knit = null; _knitLoaded = false; }
+            LiquidGlass.ReleaseScratchBuffers();
+        }
+
+        internal static void TrimWorkingSet(bool compactHeap)
+        {
+            try
+            {
+                if (compactHeap)
+                {
+                    GC.Collect(2, GCCollectionMode.Forced, true);
+                    GC.WaitForPendingFinalizers();
+                    GC.Collect(2, GCCollectionMode.Forced, true);
+                }
+                else
+                {
+                    GC.Collect(2, GCCollectionMode.Optimized, false);
+                }
+            }
+            catch (Exception) { }
+            try { SetProcessWorkingSetSize(GetCurrentProcess(), new IntPtr(-1), new IntPtr(-1)); }
+            catch (Exception) { }
+        }
+
+        internal static void TrimGlassCacheIfIdle(bool aggressive = false)
+        {
+            try
+            {
+                foreach (Form f in Application.OpenForms)
+                {
+                    if ((f is MusicPopup || f is FlyoutForm) && f.Visible) return;
+                }
+            }
+            catch (Exception) { }
+            ReleaseCaptureCache();
+            TrimWorkingSet(aggressive);
+        }
+
+        private static string ResolveWallpaperPath()
+        {
+            try
+            {
+                var sb = new System.Text.StringBuilder(512);
+                if (SystemParametersInfo(0x0073 /* SPI_GETDESKWALLPAPER */, (uint)sb.Capacity, sb, 0))
+                {
+                    string p = sb.ToString();
+                    if (!string.IsNullOrEmpty(p) && File.Exists(p)) return p;
+                }
+            }
+            catch (Exception) { }
+            try
+            {
+                string transcoded = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"Microsoft\Windows\Themes\TranscodedWallpaper");
+                if (File.Exists(transcoded)) return transcoded;
+            }
+            catch (Exception) { }
+            return null;
+        }
 
         private static Bitmap GetWallpaperCrop(Rectangle target)
         {
             try
             {
-                var sb = new System.Text.StringBuilder(512);
-                if (!SystemParametersInfo(0x0073 /* SPI_GETDESKWALLPAPER */, (uint)sb.Capacity, sb, 0)) return null;
-                string path = sb.ToString();
-                if (string.IsNullOrEmpty(path) || !System.IO.File.Exists(path)) return null;
+                string path = ResolveWallpaperPath();
+                if (string.IsNullOrEmpty(path)) return null;
                 var scr = Screen.FromRectangle(target).Bounds;
                 lock (WallpaperLock)
                 {
                     if (_wallpaperBmp == null || !string.Equals(_wallpaperPath, path, StringComparison.OrdinalIgnoreCase) || _wallpaperBmp.Size != scr.Size)
                     {
                         if (_wallpaperBmp != null) { _wallpaperBmp.Dispose(); _wallpaperBmp = null; }
-                        using (var raw = Image.FromFile(path))
+                        // Decode directly from a shared FileStream straight into the screen-sized
+                        // bitmap (avoids MemoryStream + intermediate full-size Bitmap spikes).
+                        using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                        using (var raw = Image.FromStream(fs, false, false))
                         {
                             var scaled = new Bitmap(scr.Width, scr.Height, PixelFormat.Format32bppArgb);
                             using (var g = Graphics.FromImage(scaled))
@@ -121,20 +197,88 @@ namespace LyricsMeter
             return Rectangle.Empty;
         }
 
+        private static void MeasureRegion(Bitmap bmp, Rectangle src, out float nonBlackRatio, out float opaqueRatio)
+        {
+            nonBlackRatio = 0f;
+            opaqueRatio = 0f;
+            Rectangle clamped = Rectangle.Intersect(src, new Rectangle(0, 0, bmp.Width, bmp.Height));
+            if (clamped.Width < 1 || clamped.Height < 1) return;
+            BitmapData data = bmp.LockBits(clamped, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            try
+            {
+                int w = clamped.Width, h = clamped.Height, stride = data.Stride;
+                IntPtr scan0 = data.Scan0;
+                int stepX = Math.Max(1, w / 20);
+                int stepY = Math.Max(1, h / 12);
+                int total = 0, nonBlack = 0, opaque = 0;
+                // Sample pixels directly in unmanaged memory (0 bytes allocated).
+                for (int y = 0; y < h; y += stepY)
+                {
+                    int row = y * stride;
+                    for (int x = 0; x < w; x += stepX)
+                    {
+                        int px = Marshal.ReadInt32(scan0, row + x * 4);
+                        int b = px & 0xFF;
+                        int gr = (px >> 8) & 0xFF;
+                        int r = (px >> 16) & 0xFF;
+                        int a = (px >> 24) & 0xFF;
+                        total++;
+                        if (a >= 200) opaque++;
+                        if (r > 2 || gr > 2 || b > 2) nonBlack++;
+                    }
+                }
+                if (total > 0)
+                {
+                    nonBlackRatio = nonBlack / (float)total;
+                    opaqueRatio = opaque / (float)total;
+                }
+            }
+            finally { bmp.UnlockBits(data); }
+        }
+
+        private static void ForceOpaqueAlpha(Bitmap bmp)
+        {
+            BitmapData data = bmp.LockBits(new Rectangle(0, 0, bmp.Width, bmp.Height), ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
+            try
+            {
+                int stride = data.Stride, h = bmp.Height, w = bmp.Width;
+                IntPtr scan0 = data.Scan0;
+                byte[] rowBuf = new byte[w * 4];
+                for (int y = 0; y < h; y++)
+                {
+                    IntPtr rowPtr = IntPtr.Add(scan0, y * stride);
+                    Marshal.Copy(rowPtr, rowBuf, 0, rowBuf.Length);
+                    for (int i = 3; i < rowBuf.Length; i += 4) rowBuf[i] = 255;
+                    Marshal.Copy(rowBuf, 0, rowPtr, rowBuf.Length);
+                }
+            }
+            finally { bmp.UnlockBits(data); }
+        }
+
+        private static bool IsSkipWindowClass(string c)
+        {
+            return c == "Progman" || c == "WorkerW" || c == "Shell_TrayWnd" || c == "Shell_SecondaryTrayWnd"
+                || c == "BroadcastListenerWindow" || c == "ForegroundStaging"
+                || c.IndexOf("ScreenClip", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
         /// <summary>
         /// Captures the real desktop/app windows strictly behind <paramref name="target"/>
-        /// using targeted PrintWindow (PW_RENDERFULLCONTENT) while skipping our own process.
+        /// using targeted PrintWindow (PW_RENDERFULLCONTENT) while skipping our own process,
+        /// click-through/recording overlays, and pure-black/blank GPU frames.
         /// Never sets WDA_EXCLUDEFROMCAPTURE: zero blinking in OBS/Discord/Zoom, 100% screenshotable!
         /// </summary>
         internal static Bitmap CaptureBehindTargeted(IntPtr selfHandle, Rectangle target)
         {
             if (target.Width < 2 || target.Height < 2) return null;
-            var under = new System.Collections.Generic.List<Tuple<IntPtr, Rectangle>>();
+            if (selfHandle != IntPtr.Zero && !IsWindowVisible(selfHandle)) return null;
+            var layers = new System.Collections.Generic.List<Tuple<Bitmap, Rectangle>>();
             try
             {
                 IntPtr cur = selfHandle != IntPtr.Zero ? GetWindow(selfHandle, 2 /* GW_HWNDNEXT */) : IntPtr.Zero;
                 int guard = 0;
-                while (cur != IntPtr.Zero && guard++ < 64)
+                int captured = 0;
+                while (cur != IntPtr.Zero && guard++ < 64 && captured < 10)
                 {
                     if (IsWindowVisible(cur) && !IsIconic(cur))
                     {
@@ -145,18 +289,82 @@ namespace LyricsMeter
                             DwmGetWindowAttribute(cur, 14 /* DWMWA_CLOAKED */, out cloaked, 4);
                             if (cloaked == 0)
                             {
-                                var cls = new System.Text.StringBuilder(48);
-                                GetClassName(cur, cls, cls.Capacity);
-                                string c = cls.ToString();
-                                if (c != "Progman" && c != "WorkerW" && c != "Shell_TrayWnd" && c != "Shell_SecondaryTrayWnd")
+                                int exStyle = GetWindowLong(cur, -20 /* GWL_EXSTYLE */);
+                                bool isTransparent = (exStyle & 0x00000020 /* WS_EX_TRANSPARENT */) != 0;
+                                bool isLayered = (exStyle & 0x00080000 /* WS_EX_LAYERED */) != 0;
+                                bool skipAlpha = false;
+                                if (isLayered)
                                 {
-                                    Rectangle wr = WindowVisualBounds(cur);
-                                    Rectangle inter = Rectangle.Intersect(wr, target);
-                                    if (inter.Width >= 2 && inter.Height >= 2)
+                                    uint crKey, flags; byte lAlpha;
+                                    if (GetLayeredWindowAttributes(cur, out crKey, out lAlpha, out flags) && (flags & 2 /* LWA_ALPHA */) != 0 && lAlpha < 25)
+                                        skipAlpha = true;
+                                }
+                                if (!isTransparent && !skipAlpha)
+                                {
+                                    var cls = new System.Text.StringBuilder(64);
+                                    GetClassName(cur, cls, cls.Capacity);
+                                    string c = cls.ToString();
+                                    if (!IsSkipWindowClass(c))
                                     {
-                                        under.Add(Tuple.Create(cur, wr));
-                                        // Stop scanning once an opaque window completely covers our target rect
-                                        if (wr.Contains(target) && c != "Chrome_WidgetWin_0") break;
+                                        Rectangle wrVis = WindowVisualBounds(cur);
+                                        Rectangle inter = Rectangle.Intersect(wrVis, target);
+                                        if (inter.Width >= 2 && inter.Height >= 2)
+                                        {
+                                            NativeRect raw;
+                                            if (GetWindowRect(cur, out raw))
+                                            {
+                                                Rectangle wrPrint = raw.ToRect();
+                                                if (wrPrint.Width >= 2 && wrPrint.Height >= 2 && wrPrint.Width <= 5120 && wrPrint.Height <= 2880)
+                                                {
+                                                    captured++;
+                                                    lock (CaptureLock)
+                                                    {
+                                                        if (_captureScratch == null || _captureScratch.Width < wrPrint.Width || _captureScratch.Height < wrPrint.Height)
+                                                        {
+                                                            int nw = Math.Max(wrPrint.Width, _captureScratch == null ? 0 : _captureScratch.Width);
+                                                            int nh = Math.Max(wrPrint.Height, _captureScratch == null ? 0 : _captureScratch.Height);
+                                                            if (_captureScratch != null) { _captureScratch.Dispose(); _captureScratch = null; }
+                                                            _captureScratch = new Bitmap(nw, nh, PixelFormat.Format32bppArgb);
+                                                        }
+                                                        bool ok;
+                                                        using (var wg = Graphics.FromImage(_captureScratch))
+                                                        {
+                                                            wg.SetClip(new Rectangle(0, 0, wrPrint.Width, wrPrint.Height));
+                                                            wg.Clear(Color.Transparent);
+                                                            IntPtr wdc = wg.GetHdc();
+                                                            try { ok = PrintWindow(cur, wdc, 2 /* PW_RENDERFULLCONTENT */); }
+                                                            finally { wg.ReleaseHdc(wdc); }
+                                                        }
+                                                        if (ok)
+                                                        {
+                                                            var srcRect = new Rectangle(inter.Left - wrPrint.Left, inter.Top - wrPrint.Top, inter.Width, inter.Height);
+                                                            Rectangle validSrc = Rectangle.Intersect(srcRect, new Rectangle(0, 0, wrPrint.Width, wrPrint.Height));
+                                                            if (validSrc.Width >= 2 && validSrc.Height >= 2)
+                                                            {
+                                                                float nonBlack, opaque;
+                                                                MeasureRegion(_captureScratch, validSrc, out nonBlack, out opaque);
+                                                                // Reject pure-black / DRM / blank PrintWindow frames so the glass never turns black.
+                                                                bool gdiNoAlpha = !isLayered && nonBlack >= 0.08f && opaque < 0.05f;
+                                                                bool valid = nonBlack >= 0.04f && (opaque >= 0.15f || gdiNoAlpha);
+                                                                if (valid)
+                                                                {
+                                                                    var crop = new Bitmap(validSrc.Width, validSrc.Height, PixelFormat.Format32bppArgb);
+                                                                    using (var cg = Graphics.FromImage(crop))
+                                                                    {
+                                                                        cg.CompositingMode = CompositingMode.SourceCopy;
+                                                                        cg.DrawImage(_captureScratch, new Rectangle(0, 0, crop.Width, crop.Height), validSrc, GraphicsUnit.Pixel);
+                                                                    }
+                                                                    if (gdiNoAlpha) ForceOpaqueAlpha(crop);
+                                                                    var dstRect = new Rectangle(inter.Left - target.Left + (validSrc.Left - srcRect.Left), inter.Top - target.Top + (validSrc.Top - srcRect.Top), validSrc.Width, validSrc.Height);
+                                                                    layers.Add(Tuple.Create(crop, dstRect));
+                                                                    if (wrVis.Contains(target) && (opaque >= 0.90f || gdiNoAlpha)) break;
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -165,37 +373,33 @@ namespace LyricsMeter
                     cur = GetWindow(cur, 2 /* GW_HWNDNEXT */);
                 }
 
-                Bitmap canvas = GetWallpaperCrop(target) ?? new Bitmap(target.Width, target.Height, PixelFormat.Format32bppArgb);
-                if (under.Count == 0) return canvas;
-                using (var g = Graphics.FromImage(canvas))
+                Bitmap baseWp = GetWallpaperCrop(target);
+                if (baseWp == null && layers.Count == 0) return null;
+                Bitmap canvas = baseWp ?? new Bitmap(target.Width, target.Height, PixelFormat.Format32bppArgb);
+                if (baseWp == null)
                 {
-                    g.CompositingMode = CompositingMode.SourceOver;
-                    for (int i = under.Count - 1; i >= 0; i--)
+                    using (var gFill = Graphics.FromImage(canvas))
+                        gFill.Clear(Color.FromArgb(255, 20, 26, 40));
+                }
+                if (layers.Count > 0)
+                {
+                    using (var g = Graphics.FromImage(canvas))
                     {
-                        IntPtr hw = under[i].Item1;
-                        Rectangle wr = under[i].Item2;
-                        if (wr.Width < 2 || wr.Height < 2 || wr.Width > 5120 || wr.Height > 2880) continue;
-                        using (var winBmp = new Bitmap(wr.Width, wr.Height, PixelFormat.Format32bppArgb))
+                        g.CompositingMode = CompositingMode.SourceOver;
+                        for (int i = layers.Count - 1; i >= 0; i--)
                         {
-                            bool ok;
-                            using (var wg = Graphics.FromImage(winBmp))
-                            {
-                                IntPtr wdc = wg.GetHdc();
-                                try { ok = PrintWindow(hw, wdc, 2 /* PW_RENDERFULLCONTENT */); }
-                                finally { wg.ReleaseHdc(wdc); }
-                            }
-                            if (!ok) continue;
-                            Rectangle inter = Rectangle.Intersect(wr, target);
-                            if (inter.Width < 1 || inter.Height < 1) continue;
-                            var srcRect = new Rectangle(inter.Left - wr.Left, inter.Top - wr.Top, inter.Width, inter.Height);
-                            var dstRect = new Rectangle(inter.Left - target.Left, inter.Top - target.Top, inter.Width, inter.Height);
-                            g.DrawImage(winBmp, dstRect, srcRect, GraphicsUnit.Pixel);
+                            g.DrawImage(layers[i].Item1, layers[i].Item2, new Rectangle(0, 0, layers[i].Item1.Width, layers[i].Item1.Height), GraphicsUnit.Pixel);
                         }
                     }
                 }
                 return canvas;
             }
             catch (Exception) { return null; }
+            finally
+            {
+                for (int i = 0; i < layers.Count; i++)
+                    if (layers[i].Item1 != null) layers[i].Item1.Dispose();
+            }
         }
 
         [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
@@ -439,7 +643,7 @@ namespace LyricsMeter
                 IntPtr bits; dib = CreateDIBSection(hdc, ref info, 0, out bits, IntPtr.Zero, 0);
                 if (memory == IntPtr.Zero || dib == IntPtr.Zero) return;
                 var data = bitmap.LockBits(new Rectangle(Point.Empty, bitmap.Size), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
-                try { var bytes = new byte[bitmap.Width * bitmap.Height * 4]; Marshal.Copy(data.Scan0, bytes, 0, bytes.Length); Marshal.Copy(bytes, 0, bits, bytes.Length); }
+                try { CopyMemory(bits, data.Scan0, new UIntPtr((uint)(bitmap.Width * bitmap.Height * 4))); }
                 finally { bitmap.UnlockBits(data); }
                 old = SelectObject(memory, dib);
                 BitBlt(hdc, 0, 0, bitmap.Width, bitmap.Height, memory, 0, 0, 0x00CC0020);

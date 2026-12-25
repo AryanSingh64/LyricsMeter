@@ -18,6 +18,22 @@ namespace LyricsMeter
         private static Bitmap _lightGrainTile;
         private static TextureBrush _darkGrain;
         private static TextureBrush _lightGrain;
+        private static readonly object LensScratchLock = new object();
+        private static byte[] _srcScratch;
+        private static byte[] _dstScratch;
+        private static Bitmap _softTmp;
+        private static Bitmap _softOut;
+
+        internal static void ReleaseScratchBuffers()
+        {
+            lock (LensScratchLock)
+            {
+                _srcScratch = null;
+                _dstScratch = null;
+                if (_softTmp != null) { _softTmp.Dispose(); _softTmp = null; }
+                if (_softOut != null) { _softOut.Dispose(); _softOut = null; }
+            }
+        }
 
         internal static void DrawCard(Graphics g, RectangleF bounds, float radius, ThemePalette theme)
         {
@@ -288,21 +304,27 @@ namespace LyricsMeter
             // underlying code/text so foreground labels stay breathtakingly clear
             // while preserving vivid colors, luminance gradients, and lens bending.
             Bitmap soft = null;
+            bool ownsSoft = false;
             BitmapData softData = null;
             byte[] srcBytes = null;
             int srcStride = 0, srcW = 0, srcH = 0;
             float avgLuma = 0.25f;
 
+            lock (LensScratchLock)
+            {
             if (screenBackdrop != null && screenBackdrop.Width >= 2 && screenBackdrop.Height >= 2)
             {
                 // Crystal-clear Liquid Glass: very light optical polish (no heavy frosted blur!)
                 // so real shapes, album art, and text visibly refract and bend around the curved glass edges.
-                soft = SoftenBackdrop(screenBackdrop, Math.Max(2, (int)Math.Round(2.6f * s)));
+                int softFactor = Math.Max(2, (int)Math.Round(2.6f * s));
+                soft = SoftenBackdropCached(screenBackdrop, softFactor, out ownsSoft);
                 srcW = soft.Width; srcH = soft.Height;
                 softData = soft.LockBits(new Rectangle(0, 0, srcW, srcH), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
                 srcStride = softData.Stride;
-                srcBytes = new byte[srcStride * srcH];
-                Marshal.Copy(softData.Scan0, srcBytes, 0, srcBytes.Length);
+                int srcLen = srcStride * srcH;
+                if (_srcScratch == null || _srcScratch.Length < srcLen) _srcScratch = new byte[srcLen];
+                srcBytes = _srcScratch;
+                Marshal.Copy(softData.Scan0, srcBytes, 0, srcLen);
                 soft.UnlockBits(softData);
                 softData = null;
 
@@ -339,8 +361,10 @@ namespace LyricsMeter
 
                     BitmapData dstData = target.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadWrite, PixelFormat.Format32bppPArgb);
                     int dstStride = dstData.Stride;
-                    byte[] dstBytes = new byte[dstStride * h];
-                    Marshal.Copy(dstData.Scan0, dstBytes, 0, dstBytes.Length);
+                    int dstLen = dstStride * h;
+                    if (_dstScratch == null || _dstScratch.Length < dstLen) _dstScratch = new byte[dstLen];
+                    byte[] dstBytes = _dstScratch;
+                    Marshal.Copy(dstData.Scan0, dstBytes, 0, dstLen);
 
                     // Upper-left key light & lower-right secondary bounce
                     float lx = -0.68f, ly = -0.73f;
@@ -485,19 +509,57 @@ namespace LyricsMeter
                         }
                     }
 
-                    Marshal.Copy(dstBytes, 0, dstData.Scan0, dstBytes.Length);
+                    Marshal.Copy(dstBytes, 0, dstData.Scan0, dstLen);
                     target.UnlockBits(dstData);
                     return;
                 }
             }
             finally
             {
-                if (soft != null) soft.Dispose();
+                if (ownsSoft && soft != null) soft.Dispose();
+            }
             }
 
-            // Live GPU DWM blur sits underneath when no explicit preview bitmap is passed:
-            // render crystal-clear Apple Liquid Glass glaze + meniscus dome + prismatic rim.
-            DrawCrystalGlass(g, bounds, radius, Color.FromArgb(182, 232, 255), Color.FromArgb(206, 186, 255), light, scale, true);
+            // Fallback when no backdrop bitmap is available: render clean translucent
+            // Apple Liquid Glass instead of an invisible hollow outline or black box.
+            DrawCrystalGlass(g, bounds, radius, Color.FromArgb(182, 232, 255), Color.FromArgb(206, 186, 255), light, scale, false);
+        }
+
+        private static Bitmap SoftenBackdropCached(Bitmap src, int factor, out bool ownsBitmap)
+        {
+            if (factor <= 3)
+            {
+                int wf = Math.Max(16, (int)Math.Round(src.Width / Math.Max(1.6, factor * 0.72)));
+                int hf = Math.Max(12, (int)Math.Round(src.Height / Math.Max(1.6, factor * 0.72)));
+                if (_softTmp == null || _softTmp.Width != wf || _softTmp.Height != hf)
+                {
+                    if (_softTmp != null) _softTmp.Dispose();
+                    _softTmp = new Bitmap(wf, hf, PixelFormat.Format32bppArgb);
+                }
+                if (_softOut == null || _softOut.Width != src.Width || _softOut.Height != src.Height)
+                {
+                    if (_softOut != null) _softOut.Dispose();
+                    _softOut = new Bitmap(src.Width, src.Height, PixelFormat.Format32bppArgb);
+                }
+                using (var gt = Graphics.FromImage(_softTmp))
+                {
+                    gt.CompositingMode = CompositingMode.SourceCopy;
+                    gt.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    gt.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    gt.DrawImage(src, new Rectangle(0, 0, wf, hf));
+                }
+                using (var go = Graphics.FromImage(_softOut))
+                {
+                    go.CompositingMode = CompositingMode.SourceCopy;
+                    go.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    go.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    go.DrawImage(_softTmp, new Rectangle(0, 0, src.Width, src.Height));
+                }
+                ownsBitmap = false;
+                return _softOut;
+            }
+            ownsBitmap = true;
+            return SoftenBackdrop(src, factor);
         }
 
         private static Bitmap SoftenBackdrop(Bitmap src, int factor)
@@ -955,6 +1017,96 @@ namespace LyricsMeter
         /// undulating top meniscus wave, and breathing chromatic bevel gleam) purely inside
         /// the popup's own alpha bitmap — zero WDA_EXCLUDEFROMCAPTURE, zero screen-share flicker.
         /// </summary>
+        /// <summary>
+        /// Draws a subtle cursor-reactive Apple Liquid Glass specular sheen
+        /// (viscous spotlight bloom, gentle opposite-edge caustic bounce, and
+        /// a cursor-aligned rim highlight). Purely static when idle and zero
+        /// allocation on the Large Object Heap.
+        /// </summary>
+        internal static void DrawHoverGlint(Graphics g, RectangleF bounds, float radius,
+            PointF cursor, float strength, float scale, bool light)
+        {
+            float st = Clamp01(strength);
+            if (st <= 0.008f || bounds.Width < 12f || bounds.Height < 12f) return;
+            float s = Math.Max(0.75f, scale);
+            float cx = Math.Max(bounds.Left, Math.Min(bounds.Right, cursor.X));
+            float cy = Math.Max(bounds.Top, Math.Min(bounds.Bottom, cursor.Y));
+
+            using (GraphicsPath clip = RoundedRect(bounds, radius))
+            {
+                var saved = g.Save();
+                g.SetClip(clip, CombineMode.Intersect);
+
+                // 1. Soft liquid specular bloom following the cursor
+                float rw = Math.Max(90f * s, bounds.Width * 0.62f);
+                float rh = Math.Max(70f * s, bounds.Height * 0.92f);
+                using (var spot = new GraphicsPath())
+                {
+                    spot.AddEllipse(cx - rw * 0.5f, cy - rh * 0.5f, rw, rh);
+                    using (var pgb = new PathGradientBrush(spot))
+                    {
+                        pgb.CenterPoint = new PointF(cx, cy);
+                        pgb.CenterColor = Color.FromArgb((int)Math.Round((light ? 44 : 34) * st), 255, 255, 255);
+                        pgb.SurroundColors = new[] { Color.Transparent };
+                        g.FillPath(pgb, spot);
+                    }
+                }
+
+                // 2. Subtle icy-cyan inner refraction pool slightly offset around cursor
+                float crw = rw * 0.58f, crh = rh * 0.58f;
+                using (var core = new GraphicsPath())
+                {
+                    core.AddEllipse(cx - crw * 0.5f, cy - crh * 0.5f, crw, crh);
+                    using (var pgb = new PathGradientBrush(core))
+                    {
+                        pgb.CenterPoint = new PointF(cx, cy);
+                        pgb.CenterColor = Color.FromArgb((int)Math.Round((light ? 24 : 26) * st), 186, 232, 255);
+                        pgb.SurroundColors = new[] { Color.Transparent };
+                        g.FillPath(pgb, core);
+                    }
+                }
+
+                // 3. Delicate counter-caustic bounce on the opposite corner
+                float ox = bounds.Left + (bounds.Right - cx);
+                float oy = bounds.Top + (bounds.Bottom - cy);
+                float brw = bounds.Width * 0.50f, brh = bounds.Height * 0.72f;
+                using (var bounce = new GraphicsPath())
+                {
+                    bounce.AddEllipse(ox - brw * 0.5f, oy - brh * 0.5f, brw, brh);
+                    using (var pgb = new PathGradientBrush(bounce))
+                    {
+                        pgb.CenterPoint = new PointF(ox, oy);
+                        pgb.CenterColor = Color.FromArgb((int)Math.Round(18 * st), 198, 178, 255);
+                        pgb.SurroundColors = new[] { Color.Transparent };
+                        g.FillPath(pgb, bounce);
+                    }
+                }
+
+                g.Restore(saved);
+
+                // 4. Cursor-aligned specular rim gleam along the curved glass edge
+                float midX = bounds.Left + bounds.Width * 0.5f;
+                float midY = bounds.Top + bounds.Height * 0.5f;
+                float angleDeg = (float)(Math.Atan2(cy - midY, cx - midX) * (180.0 / Math.PI));
+                using (var rimBrush = new LinearGradientBrush(bounds, Color.Transparent, Color.Transparent, angleDeg))
+                {
+                    rimBrush.InterpolationColors = new ColorBlend
+                    {
+                        Positions = new[] { 0f, 0.36f, 0.72f, 1f },
+                        Colors = new[]
+                        {
+                            Color.FromArgb((int)Math.Round(24 * st), 198, 180, 255),
+                            Color.FromArgb(0, 255, 255, 255),
+                            Color.FromArgb((int)Math.Round(72 * st), 182, 232, 255),
+                            Color.FromArgb((int)Math.Round((light ? 190 : 172) * st), 255, 255, 255)
+                        }
+                    };
+                    using (var rimPen = new Pen(rimBrush, Math.Max(1.1f, 1.45f * s)))
+                        g.DrawPath(rimPen, clip);
+                }
+            }
+        }
+
         internal static void DrawLiquidShimmer(Graphics g, RectangleF bounds, float radius, double phaseSec, float scale, bool light)
         {
             if (bounds.Width < 16f || bounds.Height < 16f) return;
