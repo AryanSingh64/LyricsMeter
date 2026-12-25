@@ -928,6 +928,124 @@ namespace LyricsMeter
         /// the perimeter: a hairline prismatic rim, inner bevel, top meniscus
         /// streak, short side glints and corner specular crescents.
         /// </summary>
+        /// <summary>
+        /// Draws a subtle animated "liquid glass" shimmer layer (gliding caustic ripples,
+        /// undulating top meniscus wave, and breathing chromatic bevel gleam) purely inside
+        /// the popup's own alpha bitmap — zero WDA_EXCLUDEFROMCAPTURE, zero screen-share flicker.
+        /// </summary>
+        internal static void DrawLiquidShimmer(Graphics g, RectangleF bounds, float radius, double phaseSec, float scale, bool light)
+        {
+            if (bounds.Width < 16f || bounds.Height < 16f) return;
+            float s = Math.Max(0.75f, scale);
+            float t = (float)phaseSec;
+            using (GraphicsPath clip = RoundedRect(bounds, radius))
+            {
+                var st = g.Save();
+                g.SetClip(clip, CombineMode.Intersect);
+
+                // 1. Two gently undulating translucent liquid caustic pools (cyan + lavender prism)
+                float c1x = bounds.X + bounds.Width * (0.28f + 0.19f * (float)Math.Sin(t * 0.85f));
+                float c1y = bounds.Y + bounds.Height * (0.24f + 0.16f * (float)Math.Cos(t * 0.68f));
+                float r1w = bounds.Width * 0.56f, r1h = bounds.Height * 0.72f;
+                using (var p1 = new GraphicsPath())
+                {
+                    p1.AddEllipse(c1x - r1w * 0.5f, c1y - r1h * 0.5f, r1w, r1h);
+                    using (var b1 = new PathGradientBrush(p1))
+                    {
+                        b1.CenterColor = Color.FromArgb(light ? 26 : 30, 156, 226, 255);
+                        b1.SurroundColors = new[] { Color.Transparent };
+                        g.FillPath(b1, p1);
+                    }
+                }
+                float c2x = bounds.X + bounds.Width * (0.72f + 0.18f * (float)Math.Cos(t * 0.72f + 1.4f));
+                float c2y = bounds.Y + bounds.Height * (0.70f + 0.16f * (float)Math.Sin(t * 0.94f + 0.8f));
+                float r2w = bounds.Width * 0.52f, r2h = bounds.Height * 0.68f;
+                using (var p2 = new GraphicsPath())
+                {
+                    p2.AddEllipse(c2x - r2w * 0.5f, c2y - r2h * 0.5f, r2w, r2h);
+                    using (var b2 = new PathGradientBrush(p2))
+                    {
+                        b2.CenterColor = Color.FromArgb(light ? 22 : 28, 198, 168, 255);
+                        b2.SurroundColors = new[] { Color.Transparent };
+                        g.FillPath(b2, p2);
+                    }
+                }
+
+                // 2. Wavy ("wiggly") translucent liquid meniscus ribbon drifting across the upper lip
+                int segs = 14;
+                float xStart = bounds.X + Math.Max(4f, radius * 0.35f);
+                float xEnd = bounds.Right - Math.Max(4f, radius * 0.35f);
+                if (xEnd - xStart > 24f)
+                {
+                    var pts = new PointF[segs + 1];
+                    for (int i = 0; i <= segs; i++)
+                    {
+                        float u = i / (float)segs;
+                        float xx = xStart + (xEnd - xStart) * u;
+                        float env = (float)Math.Sin(u * Math.PI);
+                        float wave = (float)Math.Sin(u * 8.5f - t * 2.1f) * (2.6f * s) + (float)Math.Cos(u * 5.0f + t * 1.35f) * (1.4f * s);
+                        pts[i] = new PointF(xx, bounds.Y + 6.5f * s + wave * env);
+                    }
+                    using (var waveBrush = new LinearGradientBrush(new PointF(xStart, bounds.Y), new PointF(xEnd, bounds.Y), Color.Transparent, Color.Transparent))
+                    {
+                        float pos = 0.2f + 0.6f * (0.5f + 0.5f * (float)Math.Sin(t * 0.65f));
+                        float pA = Math.Max(0.01f, pos - 0.22f);
+                        float pB = Math.Min(0.99f, pos + 0.22f);
+                        waveBrush.InterpolationColors = new ColorBlend
+                        {
+                            Positions = new[] { 0f, pA, pos, pB, 1f },
+                            Colors = new[] {
+                                Color.Transparent,
+                                Color.FromArgb(24, 175, 228, 255),
+                                Color.FromArgb(light ? 115 : 96, 255, 255, 255),
+                                Color.FromArgb(28, 212, 186, 255),
+                                Color.Transparent
+                            }
+                        };
+                        using (var wp = new Pen(waveBrush, Math.Max(1.4f, 1.9f * s)))
+                        {
+                            wp.StartCap = LineCap.Round; wp.EndCap = LineCap.Round; wp.LineJoin = LineJoin.Round;
+                            g.DrawCurve(wp, pts, 0.45f);
+                        }
+                    }
+                }
+
+                // 3. Soft diagonal liquid sheen gliding slowly across the glass body
+                float sx = bounds.X + bounds.Width * (0.1f + 0.8f * (0.5f + 0.5f * (float)Math.Sin(t * 0.45f)));
+                float bandW = bounds.Width * 0.28f;
+                var bandRect = new RectangleF(sx - bandW * 0.5f, bounds.Y, bandW, bounds.Height);
+                using (var sb = new LinearGradientBrush(bandRect, Color.Transparent, Color.Transparent, 28f))
+                {
+                    sb.InterpolationColors = new ColorBlend
+                    {
+                        Positions = new[] { 0f, 0.5f, 1f },
+                        Colors = new[] { Color.Transparent, Color.FromArgb(light ? 24 : 18, 255, 255, 255), Color.Transparent }
+                    };
+                    g.FillRectangle(sb, bandRect);
+                }
+                g.Restore(st);
+
+                // 4. Breathing prismatic specular bevel rim orbiting subtly around the glass edge
+                float rimAng = (t * 36f) % 360f;
+                using (var rb = new LinearGradientBrush(bounds, Color.Transparent, Color.Transparent, rimAng))
+                {
+                    rb.InterpolationColors = new ColorBlend
+                    {
+                        Positions = new[] { 0f, 0.25f, 0.5f, 0.75f, 1f },
+                        Colors = new[] {
+                            Color.FromArgb(145, 210, 244, 255),
+                            Color.FromArgb(52, 168, 200, 255),
+                            Color.FromArgb(128, 255, 224, 250),
+                            Color.FromArgb(58, 174, 242, 248),
+                            Color.FromArgb(145, 210, 244, 255)
+                        }
+                    };
+                    using (var rp = new Pen(rb, Math.Max(1.0f, 1.35f * s)))
+                        g.DrawPath(rp, clip);
+                }
+            }
+        }
+
         internal static void DrawCrystalGlass(Graphics g, RectangleF bounds, float radius,
             Color accentLeft, Color accentRight, bool light, float scale, bool liveBackdrop = false)
         {
@@ -942,14 +1060,14 @@ namespace LyricsMeter
                 var state = g.Save();
                 g.SetClip(path, CombineMode.Intersect);
 
-                // 1b. Luminous crystal-clear optical glaze when sitting over live GPU DWM blur;
+                // 1b. Pure clear crystal glass glaze when sitting over live GPU DWM blur;
                 // weighted frosted body when in Reduce animations / static fallback mode.
                 using (var body = new LinearGradientBrush(bounds,
                     liveBackdrop
-                        ? (light ? Color.FromArgb(30, 250, 253, 255) : Color.FromArgb(26, 200, 224, 255))
+                        ? (light ? Color.FromArgb(14, 250, 253, 255) : Color.FromArgb(12, 210, 232, 255))
                         : (light ? Color.FromArgb(220, 246, 248, 255) : Color.FromArgb(204, 22, 26, 40)),
                     liveBackdrop
-                        ? (light ? Color.FromArgb(18, 220, 234, 255) : Color.FromArgb(42, 16, 24, 42))
+                        ? (light ? Color.FromArgb(8, 225, 238, 255) : Color.FromArgb(22, 12, 20, 38))
                         : (light ? Color.FromArgb(204, 228, 234, 248) : Color.FromArgb(218, 12, 15, 26)), 125f))
                     g.FillPath(body, path);
 

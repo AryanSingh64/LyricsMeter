@@ -5,7 +5,7 @@
 
 <p align="center">
   <a href="https://github.com/AryanSingh64/LyricsMeter/releases/latest/download/LyricsMeter-Setup.exe">
-    <img src="https://img.shields.io/badge/DOWNLOAD_v0.4.6_FOR_WINDOWS-2EA043?style=for-the-badge&logo=windows&logoColor=white" height="44" alt="Download LyricsMeter v0.4.6 for Windows">
+    <img src="https://img.shields.io/badge/DOWNLOAD_v0.4.7_FOR_WINDOWS-2EA043?style=for-the-badge&logo=windows&logoColor=white" height="44" alt="Download LyricsMeter v0.4.7 for Windows">
   </a>
   &nbsp;&nbsp;
   <a href="https://github.com/AryanSingh64/LyricsMeter/stargazers">
@@ -62,7 +62,9 @@ Eight built-in presets under **Theme** plus a full **Theme → Customize...** ed
 
 ---
 
-## What's New in v0.4.6
+## What's New in v0.4.7
+
+- **Ultra-clear animated Liquid Glass** — Much clearer transparent glass glaze, deeper background blur, gently undulating top liquid wave, gliding cyan/violet caustic pools, and an orbiting prismatic rim on both the music player and network popup — all with zero blinking and always visible in screenshots & screen sharing.
 
 - **Crystal-clear Liquid Glass (no blinking, always capturable)** — Runs directly over Windows' real-time 60/120 Hz GPU blur with matched native rounded corners (zero black boxes, zero hollow gap, zero screen-share/recording blinking, and always visible in `Win + Shift + S`, Snipping Tool, Discord, and OBS).
 - **Zero extra toggles needed** — No need to turn on Reduce animations just to take a screenshot or record your screen.
@@ -86,13 +88,13 @@ See [CHANGELOG.md](CHANGELOG.md) for full release history.
     <img src="https://img.shields.io/badge/DOWNLOAD_INSTALLER_(LyricsMeter--Setup.exe)-2EA043?style=for-the-badge&logo=windows&logoColor=white" height="38" alt="Download LyricsMeter-Setup.exe">
   </a>
   &nbsp;
-  <a href="https://github.com/AryanSingh64/LyricsMeter/releases/latest/download/LyricsMeter-v0.4.6.zip">
-    <img src="https://img.shields.io/badge/PORTABLE_ZIP_(v0.4.6)-3B82F6?style=for-the-badge&logo=files&logoColor=white" height="38" alt="Download portable LyricsMeter-v0.4.6.zip">
+  <a href="https://github.com/AryanSingh64/LyricsMeter/releases/latest/download/LyricsMeter-v0.4.7.zip">
+    <img src="https://img.shields.io/badge/PORTABLE_ZIP_(v0.4.7)-3B82F6?style=for-the-badge&logo=files&logoColor=white" height="38" alt="Download portable LyricsMeter-v0.4.7.zip">
   </a>
 </p>
 
 - **Installer:** Download **LyricsMeter-Setup.exe**, run it, and pick your settings. Right-click the taskbar meter anytime to customize.
-- **Portable:** Download **LyricsMeter-v0.4.6.zip** from the [latest release](https://github.com/AryanSingh64/LyricsMeter/releases/latest), extract, and run `LyricsMeter.exe` on x64 Windows.
+- **Portable:** Download **LyricsMeter-v0.4.7.zip** from the [latest release](https://github.com/AryanSingh64/LyricsMeter/releases/latest), extract, and run `LyricsMeter.exe` on x64 Windows.
 
 Lyrics availability depends on the song and provider. Playback controls depend on what the playing app exposes to Windows.
 

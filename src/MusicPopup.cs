@@ -443,6 +443,11 @@ namespace LyricsMeter
                     g.DrawImageUnscaled(_cardSurface,0,0);
                     g.CompositingMode=CompositingMode.SourceOver;
                     g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
+                    if(IsLiquidGlassCard(_theme)&&!_reduceAnimations&&!SystemInformation.HighContrast)
+                    {
+                        float glassR=(_externalPreviewBackdrop||_preview?_theme.Radius:PopupSurface.LiquidGlassLiveRadius)*_scale;
+                        LiquidGlass.DrawLiquidShimmer(g,new RectangleF(.5f,.5f,Width-1,Height-1),glassR,_clock.Elapsed.TotalSeconds,_scale,_theme.Light);
+                    }
                     if(IsVinylCard(_theme))
                     {
                         float eAmt = _vinylExpand;

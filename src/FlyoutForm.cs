@@ -16,6 +16,8 @@ namespace LyricsMeter
         private bool _externalBackdrop;
         private bool _reduceAnimations;
         private bool _glassExcluded;
+        private readonly System.Diagnostics.Stopwatch _shimmerClock = System.Diagnostics.Stopwatch.StartNew();
+        private readonly Timer _shimmerTimer = new Timer { Interval = 33 };
         private bool _backdrop;
         private float _dpiScale = 1;
         private double _down, _up, _peakDown, _peakUp;
@@ -32,6 +34,7 @@ namespace LyricsMeter
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
             AutoScaleMode = AutoScaleMode.None; TopMost = true; BackColor = Color.Black;
             AccessibleName = "Network speeds"; UpdateMetrics();
+            _shimmerTimer.Tick += (s, e) => { if (Visible && IsLiquidGlass(P) && !_reduceAnimations && !_externalBackdrop) DrawFrame(); else _shimmerTimer.Stop(); };
             VisibleChanged += (s, e) =>
             {
                 SyncGlassCaptureAffinity();
@@ -39,8 +42,13 @@ namespace LyricsMeter
                 {
                     if (!_externalBackdrop) DropGlassBackdrop();
                     DrawFrame();
+                    UpdateGlassTimer();
                 }
-                else if (!_externalBackdrop) DropGlassBackdrop();
+                else
+                {
+                    _shimmerTimer.Stop();
+                    if (!_externalBackdrop) DropGlassBackdrop();
+                }
             };
         }
         private static bool IsLiquidGlass(ThemePalette t)
@@ -57,7 +65,12 @@ namespace LyricsMeter
             PopupSurface.SetCaptureExclusion(this, false);
             _glassExcluded = false;
         }
-        private void UpdateGlassTimer() { }
+        private void UpdateGlassTimer()
+        {
+            bool run = Visible && IsLiquidGlass(P) && !_reduceAnimations && !_externalBackdrop;
+            if (run) { if (!_shimmerTimer.Enabled) _shimmerTimer.Start(); }
+            else if (_shimmerTimer.Enabled) _shimmerTimer.Stop();
+        }
         protected override CreateParams CreateParams
         { get { var cp = base.CreateParams; cp.Style = unchecked((int)0x84000000); cp.ExStyle |= 0x08080088; return cp; } }
         protected override bool ShowWithoutActivation { get { return true; } }
@@ -164,6 +177,8 @@ namespace LyricsMeter
                     else
                         LiquidGlass.DrawLiquidGlassLens(g, _backBuffer, _externalBackdrop ? _glassBackdrop : null,
                             new RectangleF(.5f, .5f, Width - 1, Height - 1), glassR, t.Light, _dpiScale);
+                    if (!_reduceAnimations)
+                        LiquidGlass.DrawLiquidShimmer(g, new RectangleF(.5f, .5f, Width - 1, Height - 1), glassR, _shimmerClock.Elapsed.TotalSeconds, _dpiScale, t.Light);
                     g.ScaleTransform(_dpiScale, _dpiScale);
                     DrawLiquidGlassNetwork(g, t, w, h);
                 }
@@ -529,6 +544,8 @@ namespace LyricsMeter
         {
             if (disposing)
             {
+                _shimmerTimer.Stop();
+                _shimmerTimer.Dispose();
                 if (_backBuffer != null) { _backBuffer.Dispose(); _backBuffer = null; }
                 if (_glassBackdrop != null) { _glassBackdrop.Dispose(); _glassBackdrop = null; }
             }

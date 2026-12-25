@@ -77,7 +77,7 @@ namespace LyricsMeter
             try
             {
                 int col = theme.Preset==1
-                    ? (theme.Light ? unchecked((int)0x1CF2F7FF) : unchecked((int)0x18101828))
+                    ? (theme.Light ? unchecked((int)0x0EF2F8FF) : unchecked((int)0x0C101828))
                     : ((1<<24)|(theme.CardMid.B<<16)|(theme.CardMid.G<<8)|theme.CardMid.R);
                 var policy=new AccentPolicy { State=enabled?4:0, Flags=0, Color=col };
                 int size=Marshal.SizeOf(policy);memory=Marshal.AllocHGlobal(size);Marshal.StructureToPtr(policy,memory,false);
