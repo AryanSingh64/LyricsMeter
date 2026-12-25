@@ -52,7 +52,7 @@ namespace LyricsMeter
             };
             if(_updateState.Automatic)_updateChecks.Start();
         }
-        private async void CheckUpdates(bool manual)
+        private async void CheckUpdates(bool manual, bool suppressNotice = false)
         {
             if(_checkingUpdate||IsDisposed||Disposing)return;
             _checkingUpdate=true;_checkUpdates.Enabled=false;_updateState.LastCheck=DateTime.UtcNow;
@@ -66,7 +66,7 @@ namespace LyricsMeter
                     if(update!=null)ShowUpdateNotice(true);
                     else MessageBox.Show("You're up to date.","LyricsMeter",MessageBoxButtons.OK,MessageBoxIcon.Information);
                 }
-                else TryShowUpdateNotice();
+                else if(!suppressNotice) TryShowUpdateNotice();
             }
             catch(OperationCanceledException){if(manual&&!IsDisposed&&!Disposing)MessageBox.Show("Couldn't check for updates. Try again later.","LyricsMeter");}
             catch(Exception ex)

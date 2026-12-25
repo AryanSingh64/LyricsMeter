@@ -41,7 +41,7 @@ namespace LyricsMeter
         private const string RUN_KEY = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string PREF_KEY = @"Software\LyricsMeter";
         private const string APP_NAME = "LyricsMeter";
-        private const string DISPLAY_NAME = APP_NAME + " v0.4.2";
+        private const string DISPLAY_NAME = APP_NAME + " v0.4.3";
         // The taskbar widget does not take focus, so menu deactivation alone can miss outside clicks.
         private delegate IntPtr MouseHook(int code, IntPtr message, IntPtr data);
         [DllImport("user32.dll", SetLastError = true)]
@@ -829,6 +829,9 @@ namespace LyricsMeter
             _settingsPopup.ApplyState(BuildSettingsState());
             Rectangle anchor = _display.IsHandleCreated ? PopupAnchor : Screen.PrimaryScreen.WorkingArea;
             _settingsPopup.Open(this, anchor, PopupGapPixels);
+            // Automatically check for updates silently when opening the main menu (throttled to 60s)
+            if (_updateState.Automatic && (DateTime.UtcNow < _updateState.LastCheck || DateTime.UtcNow - _updateState.LastCheck >= TimeSpan.FromSeconds(60)))
+                CheckUpdates(false, true);
         }
 
         private void RenderFlyout()

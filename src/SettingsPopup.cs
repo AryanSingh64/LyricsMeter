@@ -231,6 +231,13 @@ namespace LyricsMeter
 
             _footer = new FooterBar(_logoBitmap);
             _footer.BoltClicked += (s, e) => { Hide(); if (UpdateBadgeClicked != null) UpdateBadgeClicked(); };
+            _footer.VersionClicked += (s, e) =>
+            {
+                bool hasUpd = _state != null && !string.IsNullOrEmpty(_state.UpdateVersion);
+                Hide();
+                if (hasUpd) { if (UpdateBadgeClicked != null) UpdateBadgeClicked(); }
+                else { if (CheckUpdatesClicked != null) CheckUpdatesClicked(); }
+            };
             _tips.SetToolTip(_footer, "LyricsMeter");
 
             // Sub-page header
@@ -432,12 +439,13 @@ namespace LyricsMeter
                     hasUpdate ? Color.FromArgb(164, 118, 28) : Color.FromArgb(46, 102, 146),
                     hasUpdate ? Color.FromArgb(92, 62, 14) : Color.FromArgb(22, 54, 88),
                     hasUpdate ? Color.FromArgb(255, 224, 118) : Color.FromArgb(136, 212, 255));
+                _settingsCard.ShowBadge = hasUpdate;
                 _footer.VersionText = _state.VersionText ?? "v0.4";
                 _footer.UpdateVersion = hasUpdate ? _state.UpdateVersion : null;
                 _footer.Invalidate();
                 _tips.SetToolTip(_footer, hasUpdate
-                    ? "Update available: v" + _state.UpdateVersion + " — click the bolt to update"
-                    : "LyricsMeter " + _footer.VersionText);
+                    ? "Update available: v" + _state.UpdateVersion + " — click to update"
+                    : "LyricsMeter " + _footer.VersionText + " — click to check for updates");
             }
             finally { _syncing = false; }
         }
@@ -1129,6 +1137,8 @@ namespace LyricsMeter
             internal void SetSelected(bool selected) { if (_selected != selected) { _selected = selected; Invalidate(); } }
 
             internal bool ReduceAnimations;
+            private bool _showBadge;
+            internal bool ShowBadge { get { return _showBadge; } set { if (_showBadge != value) { _showBadge = value; Invalidate(); } } }
             protected override void OnMouseEnter(EventArgs e) { _hover = true; if (ReduceAnimations) { _anim = 1f; Invalidate(); } else _timer.Start(); base.OnMouseEnter(e); }
             protected override void OnMouseLeave(EventArgs e) { _hover = false; _pressed = false; if (ReduceAnimations) { _anim = 0f; Invalidate(); } else _timer.Start(); base.OnMouseLeave(e); }
             protected override void OnMouseDown(MouseEventArgs e) { _pressed = true; Invalidate(); base.OnMouseDown(e); }
@@ -1271,6 +1281,8 @@ namespace LyricsMeter
             }
 
             internal bool ReduceAnimations;
+            private bool _showBadge;
+            internal bool ShowBadge { get { return _showBadge; } set { if (_showBadge != value) { _showBadge = value; Invalidate(); } } }
             internal void SetScale(float scale) { _scale = scale; Invalidate(); }
             internal void SetSelected(bool selected) { if (_selected != selected) { _selected = selected; Invalidate(); } }
 
@@ -1777,6 +1789,8 @@ namespace LyricsMeter
             internal void SetScale(float scale) { _scale = scale; Invalidate(); }
 
             internal bool ReduceAnimations;
+            private bool _showBadge;
+            internal bool ShowBadge { get { return _showBadge; } set { if (_showBadge != value) { _showBadge = value; Invalidate(); } } }
             protected override void OnMouseEnter(EventArgs e) { _hover = true; if (ReduceAnimations) { _hoverAmt = 1f; Invalidate(); } else _hoverTimer.Start(); base.OnMouseEnter(e); }
             protected override void OnMouseLeave(EventArgs e) { _hover = false; if (ReduceAnimations) { _hoverAmt = 0f; Invalidate(); } else _hoverTimer.Start(); base.OnMouseLeave(e); }
             protected override void Dispose(bool disposing) { if (disposing) _hoverTimer.Dispose(); base.Dispose(disposing); }
@@ -1860,6 +1874,18 @@ namespace LyricsMeter
                     g.DrawLine(arrowPen, ax + 0.8f * _scale, ay - 3.2f * _scale, ax + 4.2f * _scale, ay);
                     g.DrawLine(arrowPen, ax + 0.8f * _scale, ay + 3.2f * _scale, ax + 4.2f * _scale, ay);
                 }
+                if (_showBadge)
+                {
+                    float dotD = 9f * _scale;
+                    float dx = bx + badgeD - dotD * 0.65f;
+                    float dy = by - dotD * 0.15f;
+                    using (var ring = new Pen(Color.FromArgb(220, 20, 18, 30), Math.Max(1.4f, 1.8f * _scale)))
+                    using (var dot = new SolidBrush(Color.FromArgb(245, 72, 82)))
+                    {
+                        g.FillEllipse(dot, dx, dy, dotD, dotD);
+                        g.DrawEllipse(ring, dx, dy, dotD, dotD);
+                    }
+                }
             }
         }
 
@@ -1869,10 +1895,13 @@ namespace LyricsMeter
             private readonly Bitmap _logo;
             private float _scale = 1f;
             private RectangleF _boltBounds;
+            private RectangleF _verBounds;
             private bool _boltHover;
+            private bool _verHover;
             internal string VersionText = "v0.4";
             internal string UpdateVersion;
             internal event EventHandler BoltClicked;
+            internal event EventHandler VersionClicked;
 
             internal FooterBar(Bitmap logo)
             {
@@ -1885,21 +1914,33 @@ namespace LyricsMeter
 
             protected override void OnMouseMove(MouseEventArgs e)
             {
-                bool hit = !string.IsNullOrEmpty(UpdateVersion) && _boltBounds.Contains(e.Location);
-                if (hit != _boltHover) { _boltHover = hit; Cursor = hit ? Cursors.Hand : Cursors.Default; Invalidate(); }
+                bool hitBolt = !string.IsNullOrEmpty(UpdateVersion) && _boltBounds.Contains(e.Location);
+                bool hitVer = _verBounds.Contains(e.Location);
+                if (hitBolt != _boltHover || hitVer != _verHover)
+                {
+                    _boltHover = hitBolt;
+                    _verHover = hitVer;
+                    Cursor = (hitBolt || hitVer) ? Cursors.Hand : Cursors.Default;
+                    Invalidate();
+                }
                 base.OnMouseMove(e);
             }
 
             protected override void OnMouseLeave(EventArgs e)
             {
-                if (_boltHover) { _boltHover = false; Cursor = Cursors.Default; Invalidate(); }
+                if (_boltHover || _verHover) { _boltHover = false; _verHover = false; Cursor = Cursors.Default; Invalidate(); }
                 base.OnMouseLeave(e);
             }
 
             protected override void OnMouseClick(MouseEventArgs e)
             {
-                if (e.Button == MouseButtons.Left && !string.IsNullOrEmpty(UpdateVersion) && _boltBounds.Contains(e.Location))
-                    if (BoltClicked != null) BoltClicked(this, EventArgs.Empty);
+                if (e.Button == MouseButtons.Left)
+                {
+                    if (!string.IsNullOrEmpty(UpdateVersion) && _boltBounds.Contains(e.Location))
+                    { if (BoltClicked != null) BoltClicked(this, EventArgs.Empty); }
+                    else if (_verBounds.Contains(e.Location))
+                    { if (VersionClicked != null) VersionClicked(this, EventArgs.Empty); }
+                }
                 base.OnMouseClick(e);
             }
 
@@ -1957,20 +1998,36 @@ namespace LyricsMeter
                     _boltBounds = RectangleF.Empty;
                 }
 
-                // Version micro-pill badge on the right
+                // Version micro-pill badge on the right (clickable: checks/opens update, shows red dot when update exists)
                 string ver = VersionText ?? "v0.4";
-                using (var verFont = ThemePalette.MakeFont(ThemePalette.UiFamily, 10.5f * _scale, false))
+                bool hasUpdate = !string.IsNullOrEmpty(UpdateVersion);
+                using (var verFont = ThemePalette.MakeFont(ThemePalette.UiFamily, 10.5f * _scale, hasUpdate))
                 {
                     SizeF vs = g.MeasureString(ver, verFont);
-                    float vw = vs.Width + 14f * _scale, vh = 20f * _scale;
+                    float dotSpace = hasUpdate ? 12f * _scale : 0f;
+                    float vw = vs.Width + 14f * _scale + dotSpace, vh = 20f * _scale;
                     var badge = new RectangleF(Width - vw, (Height - vh) / 2f, vw, vh);
+                    _verBounds = RectangleF.Inflate(badge, 4f * _scale, 4f * _scale);
+                    Color bgCol = hasUpdate
+                        ? Color.FromArgb(_verHover ? 112 : 84, 232, 72, 82)
+                        : Color.FromArgb(_verHover ? 88 : 52, 255, 255, 255);
+                    Color rimCol = hasUpdate
+                        ? Color.FromArgb(190, 255, 132, 138)
+                        : Color.FromArgb(_verHover ? 110 : 64, 255, 255, 255);
                     using (var bp = LiquidGlass.RoundedRect(badge, vh * 0.5f))
-                    using (var bf = new SolidBrush(Color.FromArgb(52, 255, 255, 255)))
-                    using (var br = new Pen(Color.FromArgb(64, 255, 255, 255), Math.Max(0.8f, _scale)))
+                    using (var bf = new SolidBrush(bgCol))
+                    using (var br = new Pen(rimCol, Math.Max(0.8f, _scale)))
                     { g.FillPath(bf, bp); g.DrawPath(br, bp); }
-                    using (var vb = new SolidBrush(Color.FromArgb(230, 232, 248)))
+                    if (hasUpdate)
+                    {
+                        float dotD = 6.5f * _scale;
+                        using (var dot = new SolidBrush(Color.FromArgb(255, 92, 98)))
+                            g.FillEllipse(dot, badge.X + 7f * _scale, badge.Y + (badge.Height - dotD) / 2f, dotD, dotD);
+                    }
+                    var textRect = new RectangleF(badge.X + dotSpace, badge.Y, badge.Width - dotSpace, badge.Height);
+                    using (var vb = new SolidBrush(hasUpdate ? Color.White : Color.FromArgb(230, 232, 248)))
                     using (var sf = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center })
-                        g.DrawString(ver, verFont, vb, badge, sf);
+                        g.DrawString(ver, verFont, vb, textRect, sf);
                 }
             }
         }
