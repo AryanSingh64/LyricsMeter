@@ -1180,10 +1180,13 @@ namespace LyricsMeter
 
         private void SyncGlassCaptureAffinity()
         {
-            // Keep WDA_NONE (0) so Snipping Tool / Win+Shift+S / PrintScreen / OBS always capture the popup.
-            if (!_glassExcluded) return;
-            PopupSurface.SetCaptureExclusion(this, false);
-            _glassExcluded = false;
+            // Keep WDA_EXCLUDEFROMCAPTURE active during live optical Liquid Glass so BitBlt
+            // reads real scrolling content behind the card at ~30 fps with zero blinking/flicker.
+            // Turning on "Reduce animations" switches cleanly to WDA_NONE (screenshot/screen-share safe).
+            bool want = Visible && !_preview && !_externalPreviewBackdrop && !_reduceAnimations &&
+                        IsLiquidGlassCard(_theme) && !SystemInformation.HighContrast && IsHandleCreated;
+            if (want == _glassExcluded) return;
+            _glassExcluded = PopupSurface.SetCaptureExclusion(this, want) && want;
         }
 
         internal void SetPreviewBackdrop(Bitmap backdrop)
@@ -1202,17 +1205,19 @@ namespace LyricsMeter
         private void RefreshGlassBackdrop(bool force)
         {
             if (_externalPreviewBackdrop) return;
-            // Live Liquid Glass uses Windows' native GPU DWM blur underneath (zero WDA_EXCLUDEFROMCAPTURE toggling),
-            // keeping screen sharing, recording, and screenshots 100% glitch-free at full 60/120 Hz.
-            SyncGlassCaptureAffinity();
-            if (!force || !_preview) return;
             if (!IsLiquidGlassCard(_theme) || _reduceAnimations || SystemInformation.HighContrast || IsDisposed || !IsHandleCreated) return;
-            var next = PopupSurface.CaptureBehind(this, false);
+            if (_preview && !force) return;
+            SyncGlassCaptureAffinity();
+            long now = _clock.ElapsedMilliseconds;
+            bool moved = Location != _glassBackdropLoc || _glassBackdrop == null || _glassBackdrop.Size != ClientSize;
+            // Live real-time tracking: ~30 fps while scrolling/moving when exclusion is active
+            if (!force && !moved && now - _glassBackdropMs < 28) return;
+            var next = PopupSurface.CaptureBehind(this, _glassExcluded);
             if (next == null) return;
             var prev = _glassBackdrop;
             _glassBackdrop = next;
             _glassBackdropLoc = Location;
-            _glassBackdropMs = _clock.ElapsedMilliseconds;
+            _glassBackdropMs = now;
             if (prev != null) prev.Dispose();
             DropCardSurface();
         }
@@ -2732,8 +2737,8 @@ namespace LyricsMeter
             }
             else if (IsLiquidGlassCard(_theme) && !_reduceAnimations && !_externalPreviewBackdrop && !_preview && !SystemInformation.HighContrast)
             {
-                // Native GPU DWM blur handles live desktop updates with zero blinking/capture glitches.
-                SyncGlassCaptureAffinity();
+                // Real-time optical Snell's-law Liquid Glass refraction (~30 fps, zero flicker/DwmFlush stall).
+                RefreshGlassBackdrop(false);
             }
             UpdateLyricLine();
             if (_lyricPrevText.Length > 0 && now - _lyricAnimStartMs >= LyricAnimMs) _lyricPrevText = "";

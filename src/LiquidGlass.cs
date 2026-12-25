@@ -495,9 +495,9 @@ namespace LyricsMeter
                 if (soft != null) soft.Dispose();
             }
 
-            // Live GPU DWM blur sits underneath when no explicit preview bitmap is passed:
-            // render translucent Apple Liquid Glass optical glaze + meniscus + prismatic rim.
-            DrawCrystalGlass(g, bounds, radius, Color.FromArgb(182, 232, 255), Color.FromArgb(206, 186, 255), light, scale, true);
+            // Fallback when no live screen capture is available (e.g. Reduce animations / locked desktop):
+            // high-clarity glossy optical glass with curved specular highlights.
+            DrawCrystalGlass(g, bounds, radius, Color.FromArgb(182, 232, 255), Color.FromArgb(206, 186, 255), light, scale, false);
         }
 
         private static Bitmap SoftenBackdrop(Bitmap src, int factor)
