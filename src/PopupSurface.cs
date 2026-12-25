@@ -55,6 +55,149 @@ namespace LyricsMeter
             catch (Exception) { }
             return false;
         }
+        [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr hWnd, out NativeRect rect);
+        [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr hWnd);
+        [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr hWnd);
+        [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+        [DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr hWnd, uint cmd);
+        [DllImport("user32.dll")] private static extern bool PrintWindow(IntPtr hWnd, IntPtr hdcBlt, uint flags);
+        [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out NativeRect rect, int size);
+        [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attr, out int value, int size);
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool SystemParametersInfo(uint action, uint param, System.Text.StringBuilder pvParam, uint init);
+        [StructLayout(LayoutKind.Sequential)] private struct NativeRect { internal int Left, Top, Right, Bottom; internal Rectangle ToRect() { return Rectangle.FromLTRB(Left, Top, Right, Bottom); } }
+
+        private static readonly uint SelfPid = (uint)System.Diagnostics.Process.GetCurrentProcess().Id;
+        private static readonly object WallpaperLock = new object();
+        private static string _wallpaperPath = "";
+        private static Bitmap _wallpaperBmp;
+
+        private static Bitmap GetWallpaperCrop(Rectangle target)
+        {
+            try
+            {
+                var sb = new System.Text.StringBuilder(512);
+                if (!SystemParametersInfo(0x0073 /* SPI_GETDESKWALLPAPER */, (uint)sb.Capacity, sb, 0)) return null;
+                string path = sb.ToString();
+                if (string.IsNullOrEmpty(path) || !System.IO.File.Exists(path)) return null;
+                var scr = Screen.FromRectangle(target).Bounds;
+                lock (WallpaperLock)
+                {
+                    if (_wallpaperBmp == null || !string.Equals(_wallpaperPath, path, StringComparison.OrdinalIgnoreCase) || _wallpaperBmp.Size != scr.Size)
+                    {
+                        if (_wallpaperBmp != null) { _wallpaperBmp.Dispose(); _wallpaperBmp = null; }
+                        using (var raw = Image.FromFile(path))
+                        {
+                            var scaled = new Bitmap(scr.Width, scr.Height, PixelFormat.Format32bppArgb);
+                            using (var g = Graphics.FromImage(scaled))
+                            {
+                                g.InterpolationMode = InterpolationMode.HighQualityBilinear;
+                                float sx = scr.Width / (float)raw.Width, sy = scr.Height / (float)raw.Height;
+                                float sc = Math.Max(sx, sy);
+                                float dw = raw.Width * sc, dh = raw.Height * sc;
+                                g.DrawImage(raw, (scr.Width - dw) * 0.5f, (scr.Height - dh) * 0.5f, dw, dh);
+                            }
+                            _wallpaperBmp = scaled;
+                            _wallpaperPath = path;
+                        }
+                    }
+                    var crop = new Bitmap(target.Width, target.Height, PixelFormat.Format32bppArgb);
+                    using (var g = Graphics.FromImage(crop))
+                    {
+                        var src = new Rectangle(target.Left - scr.Left, target.Top - scr.Top, target.Width, target.Height);
+                        g.DrawImage(_wallpaperBmp, new Rectangle(0, 0, target.Width, target.Height), src, GraphicsUnit.Pixel);
+                    }
+                    return crop;
+                }
+            }
+            catch (Exception) { return null; }
+        }
+
+        private static Rectangle WindowVisualBounds(IntPtr hwnd)
+        {
+            NativeRect r;
+            if (DwmGetWindowAttribute(hwnd, 9 /* DWMWA_EXTENDED_FRAME_BOUNDS */, out r, Marshal.SizeOf(typeof(NativeRect))) == 0)
+                return r.ToRect();
+            if (GetWindowRect(hwnd, out r)) return r.ToRect();
+            return Rectangle.Empty;
+        }
+
+        /// <summary>
+        /// Captures the real desktop/app windows strictly behind <paramref name="target"/>
+        /// using targeted PrintWindow (PW_RENDERFULLCONTENT) while skipping our own process.
+        /// Never sets WDA_EXCLUDEFROMCAPTURE: zero blinking in OBS/Discord/Zoom, 100% screenshotable!
+        /// </summary>
+        internal static Bitmap CaptureBehindTargeted(IntPtr selfHandle, Rectangle target)
+        {
+            if (target.Width < 2 || target.Height < 2) return null;
+            var under = new System.Collections.Generic.List<Tuple<IntPtr, Rectangle>>();
+            try
+            {
+                IntPtr cur = selfHandle != IntPtr.Zero ? GetWindow(selfHandle, 2 /* GW_HWNDNEXT */) : IntPtr.Zero;
+                int guard = 0;
+                while (cur != IntPtr.Zero && guard++ < 64)
+                {
+                    if (IsWindowVisible(cur) && !IsIconic(cur))
+                    {
+                        uint pid; GetWindowThreadProcessId(cur, out pid);
+                        if (pid != SelfPid)
+                        {
+                            int cloaked = 0;
+                            DwmGetWindowAttribute(cur, 14 /* DWMWA_CLOAKED */, out cloaked, 4);
+                            if (cloaked == 0)
+                            {
+                                var cls = new System.Text.StringBuilder(48);
+                                GetClassName(cur, cls, cls.Capacity);
+                                string c = cls.ToString();
+                                if (c != "Progman" && c != "WorkerW" && c != "Shell_TrayWnd" && c != "Shell_SecondaryTrayWnd")
+                                {
+                                    Rectangle wr = WindowVisualBounds(cur);
+                                    Rectangle inter = Rectangle.Intersect(wr, target);
+                                    if (inter.Width >= 2 && inter.Height >= 2)
+                                    {
+                                        under.Add(Tuple.Create(cur, wr));
+                                        // Stop scanning once an opaque window completely covers our target rect
+                                        if (wr.Contains(target) && c != "Chrome_WidgetWin_0") break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    cur = GetWindow(cur, 2 /* GW_HWNDNEXT */);
+                }
+
+                Bitmap canvas = GetWallpaperCrop(target) ?? new Bitmap(target.Width, target.Height, PixelFormat.Format32bppArgb);
+                if (under.Count == 0) return canvas;
+                using (var g = Graphics.FromImage(canvas))
+                {
+                    g.CompositingMode = CompositingMode.SourceOver;
+                    for (int i = under.Count - 1; i >= 0; i--)
+                    {
+                        IntPtr hw = under[i].Item1;
+                        Rectangle wr = under[i].Item2;
+                        if (wr.Width < 2 || wr.Height < 2 || wr.Width > 5120 || wr.Height > 2880) continue;
+                        using (var winBmp = new Bitmap(wr.Width, wr.Height, PixelFormat.Format32bppArgb))
+                        {
+                            bool ok;
+                            using (var wg = Graphics.FromImage(winBmp))
+                            {
+                                IntPtr wdc = wg.GetHdc();
+                                try { ok = PrintWindow(hw, wdc, 2 /* PW_RENDERFULLCONTENT */); }
+                                finally { wg.ReleaseHdc(wdc); }
+                            }
+                            if (!ok) continue;
+                            Rectangle inter = Rectangle.Intersect(wr, target);
+                            if (inter.Width < 1 || inter.Height < 1) continue;
+                            var srcRect = new Rectangle(inter.Left - wr.Left, inter.Top - wr.Top, inter.Width, inter.Height);
+                            var dstRect = new Rectangle(inter.Left - target.Left, inter.Top - target.Top, inter.Width, inter.Height);
+                            g.DrawImage(winBmp, dstRect, srcRect, GraphicsUnit.Pixel);
+                        }
+                    }
+                }
+                return canvas;
+            }
+            catch (Exception) { return null; }
+        }
+
         [DllImport("gdi32.dll")] private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
         [DllImport("gdi32.dll")] private static extern IntPtr CreateDIBSection(IntPtr hdc, ref BitmapInfo info, uint usage, out IntPtr bits, IntPtr section, uint offset);
         [DllImport("gdi32.dll")] private static extern IntPtr SelectObject(IntPtr hdc, IntPtr o);
@@ -130,45 +273,27 @@ namespace LyricsMeter
             try { using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
                 transparency &= key == null || !Equals(key.GetValue("EnableTransparency"), 0); } catch (System.Security.SecurityException) { transparency = false; }
             bool composition;
-            // Liquid Glass (Preset == 1) sits directly over Windows' real-time GPU DWM blur
-            // with matched native rounded corners (DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND):
-            // zero blinking in screen-share/recording, 100% screenshotable, zero square corners, 60/120 Hz.
-            bool want = theme.Material != PopupMaterial.Solid && transparency && DwmIsCompositionEnabled(out composition) == 0 && composition;
+            // True optical Liquid Glass (Preset == 1) renders real curved Snell's-law refraction
+            // over targeted PrintWindow captures (never setting WDA_EXCLUDEFROMCAPTURE and
+            // never putting a flat DWM frosted slab behind it).
+            bool want = theme.Material != PopupMaterial.Solid && theme.Preset != 1 && transparency && DwmIsCompositionEnabled(out composition) == 0 && composition;
             bool enabled=false;
             if(want)
             {
                 float scale=form.DeviceScale();
-                bool isLiquid = theme.Preset == 1;
-                if (isLiquid)
-                {
-                    host.Bevel = 0;
-                    host.Bounds = form.Bounds;
-                    IntPtr handle = host.Handle;
-                    int dark = theme.Light ? 0 : 1, backdrop = 1, roundPref = 2 /* DWMWCP_ROUND */;
-                    DwmSetWindowAttribute(handle, 20, ref dark, 4);
-                    DwmSetWindowAttribute(handle, 33, ref roundPref, 4);
-                    DwmSetWindowAttribute(handle, 38, ref backdrop, 4);
-                    var margins = new Margins { Left = -1, Right = -1, Top = -1, Bottom = -1 };
-                    enabled = AccentBlur(handle, true, theme) && DwmExtendFrameIntoClientArea(handle, ref margins) == 0;
-                    if (!enabled) { backdrop = 3; enabled = DwmSetWindowAttribute(handle, 38, ref backdrop, 4) == 0; }
-                    var old = host.Region; host.Region = null; if (old != null) old.Dispose();
-                }
-                else
-                {
-                    // Acrylic ignores arbitrary HWND regions on some Windows builds.
-                    // Inscribe its rectangle in the rounded silhouette; the outer bevel
-                    // remains clear glass, so no native material can spill past a corner.
-                    host.Bevel=(int)Math.Ceiling(theme.Preset==5?9.5f*scale:theme.Radius*scale*(1-1/Math.Sqrt(2)))+1;
-                    host.Bounds=Rectangle.Inflate(form.Bounds,-host.Bevel,-host.Bevel);IntPtr handle=host.Handle;
-                    int dark=theme.Light?0:1,backdrop=1;
-                    DwmSetWindowAttribute(handle,20,ref dark,4);DwmSetWindowAttribute(handle,38,ref backdrop,4);
-                    var margins=new Margins { Left=-1,Right=-1,Top=-1,Bottom=-1 };
-                    enabled=AccentBlur(handle,true,theme)&&DwmExtendFrameIntoClientArea(handle,ref margins)==0;
-                    if(!enabled){backdrop=3;enabled=DwmSetWindowAttribute(handle,38,ref backdrop,4)==0;}
-                    var old=host.Region;
-                    using(var path=LiquidGlass.RoundedRect(new RectangleF(0,0,host.ClientSize.Width,host.ClientSize.Height),Math.Max(1,theme.Radius*scale-host.Bevel)))host.Region=new Region(path);
-                    if(old!=null)old.Dispose();
-                }
+                // Acrylic ignores arbitrary HWND regions on some Windows builds.
+                // Inscribe its rectangle in the rounded silhouette; the outer bevel
+                // remains clear glass, so no native material can spill past a corner.
+                host.Bevel=(int)Math.Ceiling(theme.Preset==5?9.5f*scale:theme.Radius*scale*(1-1/Math.Sqrt(2)))+1;
+                host.Bounds=Rectangle.Inflate(form.Bounds,-host.Bevel,-host.Bevel);IntPtr handle=host.Handle;
+                int dark=theme.Light?0:1,backdrop=1;
+                DwmSetWindowAttribute(handle,20,ref dark,4);DwmSetWindowAttribute(handle,38,ref backdrop,4);
+                var margins=new Margins { Left=-1,Right=-1,Top=-1,Bottom=-1 };
+                enabled=AccentBlur(handle,true,theme)&&DwmExtendFrameIntoClientArea(handle,ref margins)==0;
+                if(!enabled){backdrop=3;enabled=DwmSetWindowAttribute(handle,38,ref backdrop,4)==0;}
+                var old=host.Region;
+                using(var path=LiquidGlass.RoundedRect(new RectangleF(0,0,host.ClientSize.Width,host.ClientSize.Height),Math.Max(1,theme.Radius*scale-host.Bevel)))host.Region=new Region(path);
+                if(old!=null)old.Dispose();
             }
             host.EnabledBackdrop=enabled;host.Sync();
             // Per-pixel alpha supplies the exact preset outline without black corners.

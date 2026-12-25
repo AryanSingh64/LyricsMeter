@@ -280,9 +280,9 @@ namespace LyricsMeter
             float r = Math.Max(2f, Math.Min(radius, Math.Min(bw, bh) * 0.5f));
             float halfW = bw * 0.5f, halfH = bh * 0.5f;
             float cx = bx + halfW, cy = by + halfH;
-            float bevel = Math.Max(12f, Math.Min(24f * s, Math.Min(halfW, halfH) * 0.52f));
-            float refractPx = Math.Max(10f, 24.0f * s);
-            float dispPx = Math.Max(1.1f, 3.2f * s);
+            float bevel = Math.Max(14f, Math.Min(26f * s, Math.Min(halfW, halfH) * 0.56f));
+            float refractPx = Math.Max(12f, 28.0f * s);
+            float dispPx = Math.Max(1.4f, 3.8f * s);
 
             // Multi-pass silky Apple Liquid Glass optical blur: blurs away sharp
             // underlying code/text so foreground labels stay breathtakingly clear
@@ -295,9 +295,9 @@ namespace LyricsMeter
 
             if (screenBackdrop != null && screenBackdrop.Width >= 2 && screenBackdrop.Height >= 2)
             {
-                // Crisp silky glass blur — dialed back just a pinch from 11.5 -> 7.5
-                // so live movement and shapes stay luminous and responsive behind the lens.
-                soft = SoftenBackdrop(screenBackdrop, Math.Max(5, (int)Math.Round(7.5f * s)));
+                // Crystal-clear Liquid Glass: very light optical polish (no heavy frosted blur!)
+                // so real shapes, album art, and text visibly refract and bend around the curved glass edges.
+                soft = SoftenBackdrop(screenBackdrop, Math.Max(2, (int)Math.Round(2.6f * s)));
                 srcW = soft.Width; srcH = soft.Height;
                 softData = soft.LockBits(new Rectangle(0, 0, srcW, srcH), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
                 srcStride = softData.Stride;
@@ -327,15 +327,15 @@ namespace LyricsMeter
             {
                 if (srcBytes != null)
                 {
-                    // Adaptive dimming: clear over dark apps, subtle smoked tint
-                    // over bright wallpapers so white labels always stay crisp.
+                    // Ultra-clear Apple Liquid Glass glaze: transparent over dark apps,
+                    // subtle adaptive dimming only over very bright white pages.
                     float tintAlpha = light
-                        ? (avgLuma < 0.45f ? 0.42f : 0.30f)
-                        : (avgLuma > 0.58f ? 0.40f : avgLuma > 0.38f ? 0.30f : 0.22f);
+                        ? (avgLuma < 0.45f ? 0.28f : 0.16f)
+                        : (avgLuma > 0.65f ? 0.34f : avgLuma > 0.42f ? 0.22f : 0.14f);
                     float tr = light ? 250f : 14f;
-                    float tg = light ? 251f : 19f;
-                    float tb = light ? 255f : 32f;
-                    float satBoost = 1.44f;
+                    float tg = light ? 252f : 20f;
+                    float tb = light ? 255f : 34f;
+                    float satBoost = 1.52f;
 
                     BitmapData dstData = target.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadWrite, PixelFormat.Format32bppPArgb);
                     int dstStride = dstData.Stride;
@@ -502,8 +502,30 @@ namespace LyricsMeter
 
         private static Bitmap SoftenBackdrop(Bitmap src, int factor)
         {
-            // Two-stage downsample/upsample produces a silky Gaussian-like optical
-            // blur with zero hard banding or legible text bleed-through.
+            // Keep clear Liquid Glass genuinely clear when factor <= 3 (single light pass, no muddy frost).
+            if (factor <= 3)
+            {
+                int wf = Math.Max(16, (int)Math.Round(src.Width / Math.Max(1.6, factor * 0.72)));
+                int hf = Math.Max(12, (int)Math.Round(src.Height / Math.Max(1.6, factor * 0.72)));
+                using (var tmp = new Bitmap(wf, hf, PixelFormat.Format32bppArgb))
+                {
+                    using (var gt = Graphics.FromImage(tmp))
+                    {
+                        gt.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        gt.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        gt.DrawImage(src, new Rectangle(0, 0, wf, hf));
+                    }
+                    var clearOut = new Bitmap(src.Width, src.Height, PixelFormat.Format32bppArgb);
+                    using (var go = Graphics.FromImage(clearOut))
+                    {
+                        go.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        go.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        go.DrawImage(tmp, new Rectangle(0, 0, src.Width, src.Height));
+                    }
+                    return clearOut;
+                }
+            }
+            // Two-stage downsample/upsample for heavier frosted modes.
             int f1 = Math.Max(3, (int)Math.Round(factor * 0.55));
             int w1 = Math.Max(12, src.Width / f1);
             int h1 = Math.Max(8, src.Height / f1);

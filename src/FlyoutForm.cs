@@ -16,6 +16,9 @@ namespace LyricsMeter
         private bool _externalBackdrop;
         private bool _reduceAnimations;
         private bool _glassExcluded;
+        private bool _capturingBackdrop;
+        private long _glassBackdropMs = -100000;
+        private Point _glassBackdropLoc = new Point(int.MinValue, int.MinValue);
         private readonly System.Diagnostics.Stopwatch _shimmerClock = System.Diagnostics.Stopwatch.StartNew();
         private readonly Timer _shimmerTimer = new Timer { Interval = 33 };
         private bool _backdrop;
@@ -160,7 +163,49 @@ namespace LyricsMeter
             if (_backBuffer == null) return;
             ThemePalette t = P;
             bool isLiquid = IsLiquidGlass(t);
-            if (isLiquid && !_externalBackdrop) SyncGlassCaptureAffinity();
+            if (isLiquid && !_externalBackdrop && !_reduceAnimations && IsHandleCreated)
+            {
+                SyncGlassCaptureAffinity();
+                long now = _shimmerClock.ElapsedMilliseconds;
+                bool moved = Location != _glassBackdropLoc || _glassBackdrop == null || _glassBackdrop.Size != _backBuffer.Size;
+                if (_glassBackdrop == null)
+                {
+                    var first = PopupSurface.CaptureBehindTargeted(Handle, Bounds);
+                    if (first != null) { _glassBackdrop = first; _glassBackdropLoc = Location; _glassBackdropMs = now; }
+                }
+                else if ((moved || now - _glassBackdropMs >= 80) && !_capturingBackdrop)
+                {
+                    _capturingBackdrop = true;
+                    IntPtr h = Handle;
+                    Rectangle rect = Bounds;
+                    Point loc = Location;
+                    long stamp = now;
+                    System.Threading.Tasks.Task.Run(() =>
+                    {
+                        Bitmap bmp = null;
+                        try { bmp = PopupSurface.CaptureBehindTargeted(h, rect); }
+                        catch (Exception) { }
+                        try
+                        {
+                            if (!IsDisposed && IsHandleCreated)
+                            {
+                                BeginInvoke((Action)(() =>
+                                {
+                                    _capturingBackdrop = false;
+                                    if (IsDisposed || _externalBackdrop || bmp == null) { if (bmp != null) bmp.Dispose(); return; }
+                                    var prev = _glassBackdrop;
+                                    _glassBackdrop = bmp;
+                                    _glassBackdropLoc = loc;
+                                    _glassBackdropMs = stamp;
+                                    if (prev != null) prev.Dispose();
+                                }));
+                            }
+                            else { _capturingBackdrop = false; if (bmp != null) bmp.Dispose(); }
+                        }
+                        catch (Exception) { _capturingBackdrop = false; if (bmp != null) bmp.Dispose(); }
+                    });
+                }
+            }
             using (var g = Graphics.FromImage(_backBuffer))
             {
                 g.Clear(Color.Transparent);
@@ -171,11 +216,11 @@ namespace LyricsMeter
 
                 if (isLiquid)
                 {
-                    float glassR = (_externalBackdrop || _reduceAnimations ? t.Radius : PopupSurface.LiquidGlassLiveRadius) * _dpiScale;
+                    float glassR = t.Radius * _dpiScale;
                     if (_reduceAnimations && !_externalBackdrop)
                         LiquidGlass.DrawCrystalGlass(g, new RectangleF(.5f, .5f, Width - 1, Height - 1), glassR, Color.FromArgb(182, 232, 255), Color.FromArgb(206, 186, 255), t.Light, _dpiScale, false);
                     else
-                        LiquidGlass.DrawLiquidGlassLens(g, _backBuffer, _externalBackdrop ? _glassBackdrop : null,
+                        LiquidGlass.DrawLiquidGlassLens(g, _backBuffer, _glassBackdrop,
                             new RectangleF(.5f, .5f, Width - 1, Height - 1), glassR, t.Light, _dpiScale);
                     if (!_reduceAnimations)
                         LiquidGlass.DrawLiquidShimmer(g, new RectangleF(.5f, .5f, Width - 1, Height - 1), glassR, _shimmerClock.Elapsed.TotalSeconds, _dpiScale, t.Light);

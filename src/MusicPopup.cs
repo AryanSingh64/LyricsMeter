@@ -445,7 +445,7 @@ namespace LyricsMeter
                     g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
                     if(IsLiquidGlassCard(_theme)&&!_reduceAnimations&&!SystemInformation.HighContrast)
                     {
-                        float glassR=(_externalPreviewBackdrop||_preview?_theme.Radius:PopupSurface.LiquidGlassLiveRadius)*_scale;
+                        float glassR=_theme.Radius*_scale;
                         LiquidGlass.DrawLiquidShimmer(g,new RectangleF(.5f,.5f,Width-1,Height-1),glassR,_clock.Elapsed.TotalSeconds,_scale,_theme.Light);
                     }
                     if(IsVinylCard(_theme))
@@ -676,14 +676,15 @@ namespace LyricsMeter
                 }
                 else if(IsLiquidGlassCard(_theme)&&!SystemInformation.HighContrast)
                 {
-                    float glassR = (_externalPreviewBackdrop || _preview || _reduceAnimations ? _theme.Radius : PopupSurface.LiquidGlassLiveRadius) * _scale;
+                    float glassR = _theme.Radius * _scale;
                     if(_reduceAnimations)
                     {
                         LiquidGlass.DrawCrystalGlass(g,frameRect,glassR,Color.FromArgb(182,232,255),Color.FromArgb(206,186,255),_theme.Light,_scale,false);
                     }
                     else
                     {
-                        LiquidGlass.DrawLiquidGlassLens(g,next,_externalPreviewBackdrop?_glassBackdrop:null,frameRect,glassR,_theme.Light,_scale);
+                        if(_glassBackdrop==null||_glassBackdrop.Size!=ClientSize)RefreshGlassBackdrop(true);
+                        LiquidGlass.DrawLiquidGlassLens(g,next,_glassBackdrop,frameRect,glassR,_theme.Light,_scale);
                     }
                     using(var cardClip=LiquidGlass.RoundedRect(frameRect,glassR))g.SetClip(cardClip);
                 }
@@ -1204,10 +1205,59 @@ namespace LyricsMeter
             Invalidate(true);
         }
 
+        private bool _capturingBackdrop;
+
         private void RefreshGlassBackdrop(bool force)
         {
-            if (_externalPreviewBackdrop) return;
+            if (_externalPreviewBackdrop || _preview) return;
+            if (!IsLiquidGlassCard(_theme) || _reduceAnimations || SystemInformation.HighContrast || IsDisposed || !IsHandleCreated) return;
             SyncGlassCaptureAffinity();
+            long now = _clock.ElapsedMilliseconds;
+            bool moved = Location != _glassBackdropLoc || _glassBackdrop == null || _glassBackdrop.Size != ClientSize;
+            if (!force && !moved && now - _glassBackdropMs < 65) return;
+            if (force && _glassBackdrop == null)
+            {
+                // Immediate synchronous first frame so the card opens with real bent background right away
+                var first = PopupSurface.CaptureBehindTargeted(Handle, Bounds);
+                if (first != null) { _glassBackdrop = first; _glassBackdropLoc = Location; _glassBackdropMs = now; }
+                return;
+            }
+            if (_capturingBackdrop) return;
+            _capturingBackdrop = true;
+            IntPtr h = Handle;
+            Rectangle rect = Bounds;
+            Point loc = Location;
+            long stamp = now;
+            System.Threading.Tasks.Task.Run(() =>
+            {
+                Bitmap bmp = null;
+                try { bmp = PopupSurface.CaptureBehindTargeted(h, rect); }
+                catch (Exception) { }
+                try
+                {
+                    if (!IsDisposed && IsHandleCreated)
+                    {
+                        BeginInvoke((Action)(() =>
+                        {
+                            _capturingBackdrop = false;
+                            if (IsDisposed || _externalPreviewBackdrop || bmp == null) { if (bmp != null) bmp.Dispose(); return; }
+                            var prev = _glassBackdrop;
+                            _glassBackdrop = bmp;
+                            _glassBackdropLoc = loc;
+                            _glassBackdropMs = stamp;
+                            if (prev != null) prev.Dispose();
+                            DropCardSurface();
+                            Invalidate();
+                        }));
+                    }
+                    else
+                    {
+                        _capturingBackdrop = false;
+                        if (bmp != null) bmp.Dispose();
+                    }
+                }
+                catch (Exception) { _capturingBackdrop = false; if (bmp != null) bmp.Dispose(); }
+            });
         }
 
         private sealed class TransportButton : Button
@@ -2725,7 +2775,9 @@ namespace LyricsMeter
             }
             else if (IsLiquidGlassCard(_theme) && !_reduceAnimations && !_externalPreviewBackdrop && !_preview && !SystemInformation.HighContrast)
             {
-                SyncGlassCaptureAffinity();
+                // Non-blocking targeted PrintWindow capture: real Snell's-law refraction,
+                // zero WDA_EXCLUDEFROMCAPTURE, zero blinking in OBS/Discord, 100% screenshotable!
+                RefreshGlassBackdrop(false);
             }
             UpdateLyricLine();
             if (_lyricPrevText.Length > 0 && now - _lyricAnimStartMs >= LyricAnimMs) _lyricPrevText = "";
