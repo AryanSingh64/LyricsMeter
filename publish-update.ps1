@@ -1,4 +1,4 @@
-param(
+﻿param(
     [Parameter(Mandatory = $false)] [string]$Version,
     [string]$Notes = "",
     [switch]$Draft,
@@ -80,12 +80,84 @@ function Write-ReleaseChecksums([string]$ZipName) {
     return $out
 }
 
-function Require-Gh {
+function Get-GhCommand {
     $gh = Get-Command gh -ErrorAction SilentlyContinue
-    if (!$gh) {
-        throw "GitHub CLI (gh) is not installed. Install it from https://cli.github.com/ and run 'gh auth login', or upload bin\LyricsMeter-Setup.exe manually on https://github.com/$repo/releases/new."
+    if ($gh) { return $gh.Source }
+    return $null
+}
+
+function Get-GitHubHeaders {
+    $token = $env:GH_TOKEN
+    if ([string]::IsNullOrWhiteSpace($token)) { $token = $env:GITHUB_TOKEN }
+    if ([string]::IsNullOrWhiteSpace($token)) {
+        $credOut = "protocol=https`nhost=github.com`n`n" | git credential fill
+        $pwLine = ($credOut | Where-Object { $_ -like "password=*" }) | Select-Object -First 1
+        if (-not $pwLine) {
+            throw "No GitHub token found. Sign in via Git Credential Manager, set GH_TOKEN, or install gh CLI."
+        }
+        $token = $pwLine.Substring(9).Trim()
     }
-    return $gh.Source
+    return @{
+        Authorization          = "Bearer $token"
+        Accept                 = "application/vnd.github+json"
+        "X-GitHub-Api-Version" = "2022-11-28"
+        "User-Agent"           = "LyricsMeter-Publish"
+    }
+}
+
+function Invoke-ApiReleaseCreateOrUpdate([string]$Tag, [string[]]$Files, [string]$Title, [string]$Body, [bool]$IsDraft, [bool]$IsPre) {
+    $headers = Get-GitHubHeaders
+    $existing = $null
+    try {
+        $existing = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/tags/$Tag" -Headers $headers -Method Get
+    } catch {
+        if ($_.Exception.Response -and $_.Exception.Response.StatusCode.value__ -ne 404) { throw }
+    }
+
+    $payload = @{
+        tag_name   = $Tag
+        name       = $Title
+        draft      = $IsDraft
+        prerelease = $IsPre
+    }
+    if (-not [string]::IsNullOrWhiteSpace($Body)) {
+        $payload.body = $Body
+    } elseif (-not $existing) {
+        $payload.generate_release_notes = $true
+    }
+    if (-not $IsDraft -and -not $IsPre) {
+        $payload.make_latest = "true"
+    }
+
+    $json = $payload | ConvertTo-Json -Depth 4
+    if ($existing) {
+        $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/$($existing.id)" -Headers $headers -Method Patch -Body $json -ContentType "application/json; charset=utf-8"
+        Write-Host "[OK] Updated existing release $Tag (id=$($rel.id))" -ForegroundColor Green
+    } else {
+        $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases" -Headers $headers -Method Post -Body $json -ContentType "application/json; charset=utf-8"
+        Write-Host "[OK] Created release $Tag (id=$($rel.id))" -ForegroundColor Green
+    }
+
+    $uploadBase = $rel.upload_url -replace '\{\?name,label\}$',''
+    $currentAssets = @{}
+    foreach ($ea in $rel.assets) { $currentAssets[$ea.name] = $ea.id }
+
+    foreach ($file in $Files) {
+        $name = [System.IO.Path]::GetFileName($file)
+        if ($currentAssets.ContainsKey($name)) {
+            Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/assets/$($currentAssets[$name])" -Headers $headers -Method Delete | Out-Null
+        }
+        $ct = switch ([System.IO.Path]::GetExtension($name).ToLowerInvariant()) {
+            ".zip" { "application/zip" }
+            ".txt" { "text/plain" }
+            default { "application/octet-stream" }
+        }
+        $bytes = [System.IO.File]::ReadAllBytes($file)
+        $u = "$uploadBase`?name=$([uri]::EscapeDataString($name))"
+        $up = Invoke-RestMethod -Uri $u -Headers $headers -Method Post -Body $bytes -ContentType $ct
+        Write-Host "  [UPLOADED] $($up.name) ($($up.size) bytes)"
+    }
+    return $rel.html_url
 }
 
 if ($Status) {
@@ -108,17 +180,30 @@ if ($Status) {
 }
 
 if ($Promote) {
-    $gh = Require-Gh
-    & $gh release edit $Promote --repo $repo --draft=false --prerelease=false
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    $gh = Get-GhCommand
+    if ($gh) {
+        & $gh release edit $Promote --repo $repo --draft=false --prerelease=false --latest
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    } else {
+        $headers = Get-GitHubHeaders
+        $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/tags/$Promote" -Headers $headers -Method Get
+        $body = @{ draft = $false; prerelease = $false; make_latest = "true" } | ConvertTo-Json
+        Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/$($rel.id)" -Headers $headers -Method Patch -Body $body -ContentType "application/json; charset=utf-8" | Out-Null
+    }
     Write-Host "[SUCCESS] Promoted $Promote to live latest release. Installed apps will see the update dot." -ForegroundColor Green
     exit 0
 }
 
 if ($Delete) {
-    $gh = Require-Gh
-    & $gh release delete $Delete --repo $repo --yes
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    $gh = Get-GhCommand
+    if ($gh) {
+        & $gh release delete $Delete --repo $repo --yes
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    } else {
+        $headers = Get-GitHubHeaders
+        $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/tags/$Delete" -Headers $headers -Method Get
+        Invoke-RestMethod -Uri "https://api.github.com/repos/$repo/releases/$($rel.id)" -Headers $headers -Method Delete | Out-Null
+    }
     Write-Host "[SUCCESS] Deleted release $Delete." -ForegroundColor Green
     exit 0
 }
@@ -128,15 +213,15 @@ $shortVer = if ($Version) { Set-ProjectVersion $Version } else {
     $p = $targetVer.Split('.')
     if ($p.Length -ge 3 -and $p[2] -eq '0') { "$($p[0]).$($p[1])" } else { $targetVer }
 }
-$tag = "v$targetVer"
+$tag = "v$shortVer"
 $zipName = "LyricsMeter-v$shortVer.zip"
 
 if (!$SkipTests) {
-    Write-Host "Running update verification tests..." -ForegroundColor Cyan
-    & (Join-Path $repoRoot "tests\run-updates.ps1")
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-    & (Join-Path $repoRoot "tests\run-synced-scroll.ps1")
-    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    Write-Host "Running verification tests..." -ForegroundColor Cyan
+    foreach ($test in @("run-updates.ps1", "run-cover-refresh.ps1", "run-synced-scroll.ps1", "run-media-recognition.ps1")) {
+        & (Join-Path $repoRoot "tests\$test")
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
 }
 
 Write-Host "Building binaries and packing installer..." -ForegroundColor Cyan
@@ -157,15 +242,24 @@ if ($NoPublish) {
     exit 0
 }
 
-$gh = Require-Gh
-$releaseArgs = @("release", "create", $tag, $setupPath, $zipPath, $checksums, "--repo", $repo, "--title", "LyricsMeter $tag")
-if ($Notes) { $releaseArgs += @("--notes", $Notes) } else { $releaseArgs += "--generate-notes" }
-if ($Draft) { $releaseArgs += "--draft" }
-if ($Prerelease) { $releaseArgs += "--prerelease" }
+$files = @($setupPath, $zipPath, $checksums)
+$title = "LyricsMeter $tag for Windows"
+$gh = Get-GhCommand
 
 Write-Host "Publishing $tag to GitHub ($repo)..." -ForegroundColor Cyan
-& $gh @releaseArgs
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if ($gh) {
+    $releaseArgs = @("release", "create", $tag) + $files + @("--repo", $repo, "--title", $title)
+    if ($Notes) { $releaseArgs += @("--notes", $Notes) } else { $releaseArgs += "--generate-notes" }
+    if ($Draft) { $releaseArgs += "--draft" }
+    if ($Prerelease) { $releaseArgs += "--prerelease" }
+    if (-not $Draft -and -not $Prerelease) { $releaseArgs += "--latest" }
+    & $gh @releaseArgs
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+} else {
+    Write-Host "GitHub CLI (gh) not found — publishing via GitHub REST API..." -ForegroundColor Yellow
+    $url = Invoke-ApiReleaseCreateOrUpdate -Tag $tag -Files $files -Title $title -Body $Notes -IsDraft ([bool]$Draft) -IsPre ([bool]$Prerelease)
+    Write-Host "  URL: $url"
+}
 
 if ($Draft) {
     Write-Host "[SUCCESS] Draft release $tag created. Run '.\publish-update.ps1 -Promote $tag' when ready to roll out." -ForegroundColor Green

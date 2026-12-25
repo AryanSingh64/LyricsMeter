@@ -1,0 +1,105 @@
+name: Release Windows Build
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to build and publish (e.g. v0.4)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build, Test & Publish Release
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Resolve Tag & Version
+        id: meta
+        shell: powershell
+        run: |
+          $tag = "${{ inputs.tag }}"
+          if ([string]::IsNullOrWhiteSpace($tag)) { $tag = "${{ github.ref_name }}" }
+          $ver = $tag.TrimStart('v', 'V')
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Building release $tag ($ver)"
+
+      - name: Compile All Architectures
+        shell: powershell
+        run: powershell -ExecutionPolicy Bypass -File .\build_all.ps1
+
+      - name: Verify updater
+        shell: powershell
+        run: .\tests\run-updates.ps1
+
+      - name: Verify artwork refresh
+        shell: powershell
+        run: .\tests\run-cover-refresh.ps1
+
+      - name: Verify synced lyric scrolling
+        shell: powershell
+        run: .\tests\run-synced-scroll.ps1
+
+      - name: Verify browser media recognition
+        shell: powershell
+        run: .\tests\run-media-recognition.ps1
+
+      - name: Install Inno Setup
+        shell: powershell
+        run: choco install innosetup --yes --no-progress
+
+      - name: Build Windows Setup Installer
+        shell: powershell
+        run: .\build-installer.ps1
+
+      - name: Generate Release Checksums
+        shell: powershell
+        run: |
+          $bin = "bin"
+          $zip = Get-ChildItem -Path $bin -Filter "LyricsMeter-v*.zip" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $zip) { throw "Portable zip not found in bin/" }
+          $targets = @("LyricsMeter-Setup.exe", $zip.Name)
+          $lines = foreach ($name in $targets) {
+            $full = Join-Path $bin $name
+            $hash = (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash.ToLowerInvariant()
+            "$hash  $name"
+          }
+          Set-Content -LiteralPath (Join-Path $bin "RELEASE-SHA256SUMS.txt") -Value $lines -Encoding ASCII
+          "zip_path=bin/$($zip.Name)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Get-Content (Join-Path $bin "RELEASE-SHA256SUMS.txt")
+        id: pkg
+
+      - name: Publish GitHub Release
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ steps.meta.outputs.tag }}
+          ZIP_PATH: ${{ steps.pkg.outputs.zip_path }}
+        run: |
+          $repo = "${{ github.repository }}"
+          $files = @("bin\LyricsMeter-Setup.exe", $ZIP_PATH, "bin\RELEASE-SHA256SUMS.txt")
+          $exists = $false
+          gh release view $RELEASE_TAG --repo $repo *> $null
+          if ($LASTEXITCODE -eq 0) { $exists = $true }
+          if ($exists) {
+            gh release upload $RELEASE_TAG @files --repo $repo --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            gh release edit $RELEASE_TAG --repo $repo --latest --draft=false --prerelease=false
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            gh release create $RELEASE_TAG @files --repo $repo --title "LyricsMeter $RELEASE_TAG for Windows" --generate-notes --latest
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }

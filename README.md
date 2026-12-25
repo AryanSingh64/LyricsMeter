@@ -64,12 +64,13 @@ Eight built-in presets under **Theme** plus a full **Theme → Customize...** ed
 
 ## What's New in v0.4
 
-- **Real-time Liquid Glass:** Keeps `WDA_EXCLUDEFROMCAPTURE` active while visible and refreshes at ~30 fps without per-frame `DwmFlush` stalls — zero scroll lag or jitter, slightly lighter blur (`7.5f * s`).
-- **Aurora Vinyl overhaul:** One-click Light/Dark toggle, minimal synced lyrics in compact view, Move/Pin in compact mode, and crisp vector icons.
-- **Glyph Radio overhaul:** 1:1 Braun/TE pocket radio layout, glowing red FM needle scrubber, stray red LED bar removed, and synced lyrics inside the upper speaker grille.
-- **Redesigned Sunset & Settings:** Golden-hour anime Polaroid card, refreshed glass **Appearance** trays, **Custom Appearance** editor, and a **Reduce animations** toggle.
-- **Matching network popups:** Bespoke skins for Liquid Glass, Glyph, Aurora, Cyber, Sunset, and Soft Knit.
-- **Faster Windows startup & reliability:** Instant Task Scheduler `ONLOGON` startup (with `HKCU\...\Run` fallback), fixed YouTube non-music video title display, and fixed 13 GDI handle leaks in progress rendering.
+- **Smoother Liquid Glass** — No more lag or jitter when scrolling behind the popup, with a cleaner, slightly lighter blur.
+- **Aurora Vinyl upgrades** — One-click Light/Dark mode toggle, minimal lyrics inside the compact player, move & pin buttons, and sharper icons.
+- **Glyph Radio refresh** — Cleaner pocket-radio look with a red tuning needle, synced lyrics inside the top speaker grille, and the stray red line removed.
+- **Redesigned Sunset & lighter Cyber** — Brand-new golden-hour anime Polaroid card for Sunset, plus smoother performance on Cyber.
+- **Better Settings & Appearance** — Redesigned Appearance tabs, a cleaner custom theme editor, fixed hover jitter, and a new **Reduce animations** option.
+- **Matching network popups** — Upload/download popups match whichever player theme you pick.
+- **Faster startup & smarter lyrics** — Starts right away with Windows, handles regular YouTube videos without weird placeholder lyrics, supports local music players, and fixes memory leaks.
 
 See [CHANGELOG.md](CHANGELOG.md) for full release history.
 
@@ -89,11 +90,6 @@ See [CHANGELOG.md](CHANGELOG.md) for full release history.
 
 - **Installer:** Download **LyricsMeter-Setup.exe**, run it, and pick your settings. Right-click the taskbar meter anytime to customize.
 - **Portable:** Download **LyricsMeter-v0.4.zip** from the [latest release](https://github.com/AryanSingh64/LyricsMeter/releases/latest), extract, and run `LyricsMeter.exe` on x64 Windows.
-
-| File | SHA-256 |
-| :--- | :--- |
-| `LyricsMeter-Setup.exe` | `32368115d9e25c307b7c372b79037e25d7bdb8c0c8cc4d51358db42407ac9c2a` |
-| `LyricsMeter-v0.4.zip` | `3dfeefaf63a16e15b71caf7c77340a0c52aa82501942f7de3a63a1d9951fe51f` |
 
 Lyrics availability depends on the song and provider. Playback controls depend on what the playing app exposes to Windows.
 

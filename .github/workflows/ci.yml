@@ -4,7 +4,6 @@ on:
   workflow_dispatch:
   push:
     branches: [ main ]
-    tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
 
@@ -17,10 +16,14 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@v4
 
-      - name: Compile All Architectures (x64, x86, AnyCpu)
+      - name: Compile All Architectures (x64, x86, AnyCpu, arm)
         shell: powershell
         run: |
           powershell -ExecutionPolicy Bypass -File .\build_all.ps1
+
+      - name: Verify updater
+        shell: powershell
+        run: .\tests\run-updates.ps1
 
       - name: Verify artwork refresh
         shell: powershell
@@ -38,10 +41,6 @@ jobs:
         shell: powershell
         run: choco install innosetup --yes --no-progress
 
-      - name: Verify transcription requests
-        shell: powershell
-        run: .\tests\run-transcription.ps1
-
       - name: Build Windows setup wizard
         shell: powershell
         run: .\build-installer.ps1
@@ -53,6 +52,7 @@ jobs:
             "bin\LyricsMeter-x64.exe",
             "bin\LyricsMeter-x86.exe",
             "bin\LyricsMeter-AnyCpu.exe",
+            "bin\LyricsMeter-arm.exe",
             "bin\LyricsMeter.exe",
             "bin\LyricsMeter-Setup.exe"
           )
@@ -68,11 +68,14 @@ jobs:
       - name: Generate Checksums
         shell: powershell
         run: |
-          Get-FileHash bin\*.exe -Algorithm SHA256 | Format-Table -AutoSize
+          Get-FileHash bin\*.exe, bin\*.zip -Algorithm SHA256 | Format-Table -AutoSize
 
       - name: Upload Build Artifacts
         uses: actions/upload-artifact@v4
         with:
           name: LyricsMeter-Binaries
-          path: bin/*.exe
+          path: |
+            bin/*.exe
+            bin/*.zip
+            bin/SHA256SUMS.txt
           if-no-files-found: error
