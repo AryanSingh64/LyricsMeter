@@ -98,8 +98,10 @@ namespace LyricsMeter
         // Settings controls (clean, focused set matching user preference)
         private readonly AeroButton _resetStatsBtn;
         private readonly AeroButton _taskMgrBtn;
+        private readonly AeroButton _checkUpdateBtn;
         private readonly StyledCheck _startupCheck;
         private readonly StyledCheck _reduceAnimCheck;
+        private readonly StyledCheck _autoUpdateCheck;
         private readonly AeroButton _exitBtn;
 
         // Sub-page section labels
@@ -328,11 +330,23 @@ namespace LyricsMeter
             _taskMgrBtn = new AeroButton("Open Task Manager", Color.FromArgb(58, 66, 120), Color.FromArgb(28, 34, 68), Color.FromArgb(164, 186, 252));
             _taskMgrBtn.Click += (s, e) => { Hide(); if (OpenTaskManagerClicked != null) OpenTaskManagerClicked(); };
 
+            _checkUpdateBtn = new AeroButton("Check for updates", Color.FromArgb(46, 102, 146), Color.FromArgb(22, 54, 88), Color.FromArgb(136, 212, 255));
+            _checkUpdateBtn.Click += (s, e) =>
+            {
+                bool hasUpd = _state != null && !string.IsNullOrEmpty(_state.UpdateVersion);
+                Hide();
+                if (hasUpd) { if (UpdateBadgeClicked != null) UpdateBadgeClicked(); }
+                else { if (CheckUpdatesClicked != null) CheckUpdatesClicked(); }
+            };
+
             _startupCheck = new StyledCheck("Start with Windows");
             _startupCheck.CheckedChanged += (s, e) => { if (!_syncing && StartWithWindowsClicked != null) StartWithWindowsClicked(); };
 
             _reduceAnimCheck = new StyledCheck("Reduce animations");
             _reduceAnimCheck.CheckedChanged += (s, e) => { if (!_syncing && ReduceAnimationsChanged != null) ReduceAnimationsChanged(_reduceAnimCheck.Checked); };
+
+            _autoUpdateCheck = new StyledCheck("Check for updates automatically");
+            _autoUpdateCheck.CheckedChanged += (s, e) => { if (!_syncing && AutoUpdateChanged != null) AutoUpdateChanged(_autoUpdateCheck.Checked); };
 
             _exitBtn = new AeroButton("Exit LyricsMeter", Color.FromArgb(148, 48, 68), Color.FromArgb(80, 22, 36), Color.FromArgb(248, 132, 152));
             _exitBtn.Click += (s, e) => { Hide(); if (ExitClicked != null) ExitClicked(); };
@@ -347,7 +361,7 @@ namespace LyricsMeter
                 _lblWidth, _autoWidthCheck, _widthStepper,
                 _lblSpace, _lblSpaceCap, _spacingStepper, _lblGapCap, _gapStepper,
                 _lblSrc, _viewLyricsBtn,
-                _resetStatsBtn, _taskMgrBtn, _startupCheck, _reduceAnimCheck, _exitBtn
+                _resetStatsBtn, _taskMgrBtn, _checkUpdateBtn, _startupCheck, _reduceAnimCheck, _autoUpdateCheck, _exitBtn
             });
 
             ApplyLayout();
@@ -405,6 +419,7 @@ namespace LyricsMeter
 
                 _startupCheck.SetCheckedImmediate(_state.StartWithWindows);
                 _reduceAnimCheck.SetCheckedImmediate(_state.ReduceAnimations);
+                _autoUpdateCheck.SetCheckedImmediate(_state.AutoUpdate);
                 _appearanceCard.ReduceAnimations = _state.ReduceAnimations;
                 _sourceCard.ReduceAnimations = _state.ReduceAnimations;
                 _settingsCard.ReduceAnimations = _state.ReduceAnimations;
@@ -412,6 +427,11 @@ namespace LyricsMeter
                 for (int i = 0; i < _sourceTiles.Length; i++) _sourceTiles[i].ReduceAnimations = _state.ReduceAnimations;
 
                 bool hasUpdate = !string.IsNullOrEmpty(_state.UpdateVersion);
+                _checkUpdateBtn.Text = hasUpdate ? "Update to v" + _state.UpdateVersion : "Check for updates";
+                _checkUpdateBtn.SetAccent(
+                    hasUpdate ? Color.FromArgb(164, 118, 28) : Color.FromArgb(46, 102, 146),
+                    hasUpdate ? Color.FromArgb(92, 62, 14) : Color.FromArgb(22, 54, 88),
+                    hasUpdate ? Color.FromArgb(255, 224, 118) : Color.FromArgb(136, 212, 255));
                 _footer.VersionText = _state.VersionText ?? "v0.4";
                 _footer.UpdateVersion = hasUpdate ? _state.UpdateVersion : null;
                 _footer.Invalidate();
@@ -480,7 +500,7 @@ namespace LyricsMeter
             int cardH = _page == Page.Home ? S(434)
                 : _page == Page.Appearance ? S(576)
                 : _page == Page.Source ? S(404)
-                : S(334);
+                : S(422);
             int padX = S(18);
             int innerW = cardW - padX * 2;
             int rightEdge = cardW - padX;
@@ -521,8 +541,10 @@ namespace LyricsMeter
 
             _resetStatsBtn.Visible = isSet;
             _taskMgrBtn.Visible = isSet;
+            _checkUpdateBtn.Visible = isSet;
             _startupCheck.Visible = isSet;
             _reduceAnimCheck.Visible = isSet;
+            _autoUpdateCheck.Visible = isSet;
             _exitBtn.Visible = isSet;
 
             var capFont = ThemePalette.MakeFont(ThemePalette.UiFamily, S(11.5f), false);
@@ -653,17 +675,20 @@ namespace LyricsMeter
                 }
                 else if (isSet)
                 {
-                    foreach (var b in new[] { _resetStatsBtn, _taskMgrBtn, _exitBtn })
+                    foreach (var b in new[] { _resetStatsBtn, _taskMgrBtn, _checkUpdateBtn, _exitBtn })
                     {
                         b.SetScale(_scale);
                         b.Font = ThemePalette.MakeFont(ThemePalette.UiFamily, S(13f), true);
                     }
                     _resetStatsBtn.Bounds = new Rectangle(padX, y, innerW, S(42)); y += S(52);
-                    _taskMgrBtn.Bounds = new Rectangle(padX, y, innerW, S(42)); y += S(56);
+                    _taskMgrBtn.Bounds = new Rectangle(padX, y, innerW, S(42)); y += S(52);
+                    _checkUpdateBtn.Bounds = new Rectangle(padX, y, innerW, S(42)); y += S(56);
                     _startupCheck.SetScale(_scale);
                     _startupCheck.Bounds = new Rectangle(padX + S(10), y, innerW - S(20), S(34)); y += S(36);
                     _reduceAnimCheck.SetScale(_scale);
-                    _reduceAnimCheck.Bounds = new Rectangle(padX + S(10), y, innerW - S(20), S(34)); y += S(48);
+                    _reduceAnimCheck.Bounds = new Rectangle(padX + S(10), y, innerW - S(20), S(34)); y += S(36);
+                    _autoUpdateCheck.SetScale(_scale);
+                    _autoUpdateCheck.Bounds = new Rectangle(padX + S(10), y, innerW - S(20), S(34)); y += S(48);
                     _exitBtn.Bounds = new Rectangle(padX, y, innerW, S(42));
                 }
             }
@@ -764,13 +789,16 @@ namespace LyricsMeter
             }
             else if (_page == Page.Settings)
             {
-                var tray = new RectangleF(S(18), S(162), Width - S(36), S(74));
+                var tray = new RectangleF(S(18), S(214), Width - S(36), S(110));
                 using (var tp = LiquidGlass.RoundedRect(tray, S(14)))
                 using (var tf = new SolidBrush(Color.FromArgb(72, 16, 14, 30)))
                 using (var tr = new Pen(Color.FromArgb(52, 224, 214, 255), Math.Max(1f, _scale)))
                 { g.FillPath(tf, tp); g.DrawPath(tr, tp); }
                 using (var sep = new Pen(Color.FromArgb(26, 255, 255, 255), 1f))
-                    g.DrawLine(sep, S(28), S(199), Width - S(28), S(199));
+                {
+                    g.DrawLine(sep, S(28), S(251), Width - S(28), S(251));
+                    g.DrawLine(sep, S(28), S(287), Width - S(28), S(287));
+                }
             }
 
             // Refined hairline glass rim instead of heavy neon border
@@ -962,13 +990,22 @@ namespace LyricsMeter
         // Bubbly Aero glossy button with springy hover lift & press squish
         private sealed class AeroButton : Control
         {
-            private readonly Color _topColor;
-            private readonly Color _botColor;
-            private readonly Color _rimColor;
+            private Color _topColor;
+            private Color _botColor;
+            private Color _rimColor;
             private bool _hover, _pressed, _activeRing;
             private float _anim, _pressAnim;
             private float _scale = 1f;
             private readonly Timer _timer = new Timer { Interval = 16 };
+
+            internal void SetAccent(Color topColor, Color botColor, Color rimColor)
+            {
+                if (_topColor == topColor && _botColor == botColor && _rimColor == rimColor) return;
+                _topColor = topColor;
+                _botColor = botColor;
+                _rimColor = rimColor;
+                Invalidate();
+            }
 
             internal AeroButton(string text, Color topColor, Color botColor, Color rimColor)
             {

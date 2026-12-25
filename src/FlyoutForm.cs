@@ -15,6 +15,10 @@ namespace LyricsMeter
         private Bitmap _glassBackdrop;
         private bool _externalBackdrop;
         private bool _reduceAnimations;
+        private bool _glassExcluded;
+        private readonly System.Diagnostics.Stopwatch _glassClock = System.Diagnostics.Stopwatch.StartNew();
+        private long _glassBackdropMs = -100000;
+        private readonly Timer _glassTimer = new Timer { Interval = 33 };
         private Point _glassBackdropLoc = new Point(int.MinValue, int.MinValue);
         private bool _backdrop;
         private float _dpiScale = 1;
@@ -32,12 +36,49 @@ namespace LyricsMeter
             FormBorderStyle = FormBorderStyle.None; ShowInTaskbar = false; StartPosition = FormStartPosition.Manual;
             AutoScaleMode = AutoScaleMode.None; TopMost = true; BackColor = Color.Black;
             AccessibleName = "Network speeds"; UpdateMetrics();
-            VisibleChanged += (s, e) => { if (Visible) DrawFrame(); };
+            _glassTimer.Tick += (s, e) => { if (Visible && IsLiquidGlass(P) && !_externalBackdrop && !_reduceAnimations) DrawFrame(); else _glassTimer.Stop(); };
+            VisibleChanged += (s, e) =>
+            {
+                SyncGlassCaptureAffinity();
+                if (Visible)
+                {
+                    if (!_externalBackdrop) DropGlassBackdrop();
+                    DrawFrame();
+                    UpdateGlassTimer();
+                }
+                else
+                {
+                    _glassTimer.Stop();
+                    if (!_externalBackdrop) DropGlassBackdrop();
+                }
+            };
+        }
+        private static bool IsLiquidGlass(ThemePalette t)
+        {
+            return t != null && t.Material == PopupMaterial.Glass && t.Preset == 1 && !SystemInformation.HighContrast;
+        }
+        private void DropGlassBackdrop()
+        {
+            if (_glassBackdrop != null) { _glassBackdrop.Dispose(); _glassBackdrop = null; }
+            _glassBackdropLoc = new Point(int.MinValue, int.MinValue);
+            _glassBackdropMs = -100000;
+        }
+        private void SyncGlassCaptureAffinity()
+        {
+            bool want = Visible && !_externalBackdrop && !_reduceAnimations && IsLiquidGlass(P) && IsHandleCreated;
+            if (want == _glassExcluded) return;
+            _glassExcluded = PopupSurface.SetCaptureExclusion(this, want) && want;
+        }
+        private void UpdateGlassTimer()
+        {
+            bool run = Visible && !_externalBackdrop && !_reduceAnimations && IsLiquidGlass(P) && _glassExcluded;
+            if (run) { if (!_glassTimer.Enabled) _glassTimer.Start(); }
+            else if (_glassTimer.Enabled) _glassTimer.Stop();
         }
         protected override CreateParams CreateParams
         { get { var cp = base.CreateParams; cp.Style = unchecked((int)0x84000000); cp.ExStyle |= 0x08080088; return cp; } }
         protected override bool ShowWithoutActivation { get { return true; } }
-        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); _backdrop = PopupSurface.Configure(this, P); }
+        protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); _backdrop = PopupSurface.Configure(this, P); SyncGlassCaptureAffinity(); }
         protected override void WndProc(ref Message m)
         {
             base.WndProc(ref m);
@@ -62,11 +103,9 @@ namespace LyricsMeter
         {
             if (_reduceAnimations == reduce) return;
             _reduceAnimations = reduce;
-            if (reduce && !_externalBackdrop && _glassBackdrop != null)
-            {
-                _glassBackdrop.Dispose();
-                _glassBackdrop = null;
-            }
+            if (reduce && !_externalBackdrop) DropGlassBackdrop();
+            SyncGlassCaptureAffinity();
+            UpdateGlassTimer();
             DrawFrame();
         }
         internal void SetPreviewBackdrop(Bitmap backdrop)
@@ -76,6 +115,8 @@ namespace LyricsMeter
             _externalBackdrop = backdrop != null;
             _glassBackdropLoc = Location;
             if (prev != null) prev.Dispose();
+            SyncGlassCaptureAffinity();
+            UpdateGlassTimer();
             DrawFrame();
         }
         internal void ApplyTheme(ThemePalette theme)
@@ -83,7 +124,11 @@ namespace LyricsMeter
             if (theme == null) return;
             _theme = theme;
             _skin = IsNordicNetwork(theme) ? theme.NordicDark() : theme;
-            UpdateMetrics(); _backdrop = PopupSurface.Configure(this, P); DrawFrame();
+            UpdateMetrics(); _backdrop = PopupSurface.Configure(this, P);
+            if (!_externalBackdrop) DropGlassBackdrop();
+            SyncGlassCaptureAffinity();
+            UpdateGlassTimer();
+            DrawFrame();
         }
         private void UpdateMetrics()
         {
@@ -119,12 +164,23 @@ namespace LyricsMeter
         {
             if (_backBuffer == null) return;
             ThemePalette t = P;
-            bool isLiquid = t.Material == PopupMaterial.Glass && t.Preset == 1 && !SystemInformation.HighContrast;
-            if (isLiquid && !_externalBackdrop && !_reduceAnimations && IsHandleCreated &&
-                (Location != _glassBackdropLoc || _glassBackdrop == null || _glassBackdrop.Size != _backBuffer.Size))
+            bool isLiquid = IsLiquidGlass(t);
+            if (isLiquid && !_externalBackdrop && !_reduceAnimations && IsHandleCreated)
             {
-                var captured = PopupSurface.CaptureBehind(this);
-                if (captured != null) { if (_glassBackdrop != null) _glassBackdrop.Dispose(); _glassBackdrop = captured; _glassBackdropLoc = Location; }
+                SyncGlassCaptureAffinity();
+                long now = _glassClock.ElapsedMilliseconds;
+                bool moved = Location != _glassBackdropLoc || _glassBackdrop == null || _glassBackdrop.Size != _backBuffer.Size;
+                if (moved || (_glassExcluded && now - _glassBackdropMs >= 28))
+                {
+                    var captured = PopupSurface.CaptureBehind(this, _glassExcluded);
+                    if (captured != null)
+                    {
+                        if (_glassBackdrop != null) _glassBackdrop.Dispose();
+                        _glassBackdrop = captured;
+                        _glassBackdropLoc = Location;
+                        _glassBackdropMs = now;
+                    }
+                }
             }
             using (var g = Graphics.FromImage(_backBuffer))
             {
@@ -503,6 +559,8 @@ namespace LyricsMeter
         {
             if (disposing)
             {
+                _glassTimer.Stop();
+                _glassTimer.Dispose();
                 if (_backBuffer != null) { _backBuffer.Dispose(); _backBuffer = null; }
                 if (_glassBackdrop != null) { _glassBackdrop.Dispose(); _glassBackdrop = null; }
             }
