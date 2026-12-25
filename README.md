@@ -1,52 +1,99 @@
-<p align="center"><img src="resources/logo-150.png" width="150" alt="LyricsMeter"></p>
+<p align="center"><img src="resources/logo-150.png" width="132" alt="LyricsMeter"></p>
 
 <h1 align="center">LyricsMeter</h1>
-<p align="center"><strong>Your music. Your words. Your taskbar.</strong></p>
-<p align="center">For Windows 10 and Windows 11</p>
-<p align="center"><a href="https://github.com/AryanSingh64/LyricsMeter/releases/latest/download/LyricsMeter-Setup.exe"><strong>Download for Windows</strong></a> &middot; <a href="https://github.com/AryanSingh64/LyricsMeter/releases">Releases</a> &middot; <a href="LICENSE">MIT license</a></p>
-
-Synced lyrics, playback controls and live network speeds, right on your taskbar.
-
-- **Follow the song.** Lyrics move with supported tracks. Scroll to browse and reset to follow playback again.
-- **Keep music close.** Click the lyrics for artwork and playback controls. Drag or pin the player.
-- **Make it yours.** Choose lyrics, speeds or both. Adjust fonts, themes, spacing and position.
+<p align="center"><strong>Your music. Your words. Your taskbar.</strong><br>Live synced song lyrics, playback controls, and network speeds right inside the Windows 10/11 taskbar.</p>
 
 <p align="center">
-  <img src="resources/screenshots/windows-desktop.png" width="960" alt="LyricsMeter on Windows with the music player pinned at the top right and lyrics along the taskbar">
+  <a href="https://github.com/AryanSingh64/LyricsMeter/releases/latest/download/LyricsMeter-Setup.exe">
+    <img src="https://img.shields.io/badge/DOWNLOAD_v0.4_FOR_WINDOWS-2EA043?style=for-the-badge&logo=windows&logoColor=white" height="44" alt="Download LyricsMeter v0.4 for Windows">
+  </a>
+  &nbsp;&nbsp;
+  <a href="https://github.com/AryanSingh64/LyricsMeter/stargazers">
+    <img src="https://img.shields.io/badge/STAR_THIS_REPO-E3B341?style=for-the-badge&logo=github&logoColor=111827" height="44" alt="Star LyricsMeter on GitHub">
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/AryanSingh64/LyricsMeter/releases/latest"><img src="https://img.shields.io/github/v/release/AryanSingh64/LyricsMeter?label=Release&color=3b82f6" alt="Latest Release"></a>
+  <a href="https://github.com/AryanSingh64/LyricsMeter/stargazers"><img src="https://img.shields.io/github/stars/AryanSingh64/LyricsMeter?style=flat&color=eab308" alt="GitHub Stars"></a>
+  <a href="https://github.com/AryanSingh64/LyricsMeter/releases"><img src="https://img.shields.io/github/downloads/AryanSingh64/LyricsMeter/total?label=Downloads&color=22c55e" alt="Total Downloads"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-64748b" alt="MIT License"></a>
+</p>
+
+<p align="center">
+  <img src="resources/screenshots/v0.4/hero-themes.png" width="960" alt="LyricsMeter v0.4 theme showcase featuring Liquid Glass, Sunset, Cyber, Glyph Radio, Aurora Vinyl and live taskbar lyrics">
+</p>
+
+---
+
+- **Stop Alt-Tabbing to read lyrics.** Synced lyrics live cleanly in the empty bottom-left corner of your taskbar. Scroll to browse and snap back to playback anytime.
+- **Click for instant controls.** Pop open album art, scrubbing, play/pause, skip, drag, or pin with a single click.
+- **Native & lightweight.** Built in C# / .NET Framework 4.8 — no Electron, instant logon startup, and optional **Reduce animations** mode.
+- **Smart media detection.** Filters out instrumental placeholder lyrics on regular YouTube videos while supporting Spotify, browsers, and local music players.
+
+---
+
+## Theme Showcase (v0.4)
+
+Eight built-in presets under **Theme** plus a full **Theme → Customize...** editor with live player and network popup previews. Every theme also styles its matching network speed popup.
+
+| **Liquid Glass** | **Glyph Radio** | **Aurora Vinyl (Light / Dark)** | **Cyber CD Sleeve** |
+| :---: | :---: | :---: | :---: |
+| <img src="resources/screenshots/v0.4/card-liquid-glass-colorful.png" width="240" alt="Liquid Glass theme"> | <img src="resources/screenshots/v0.4/card-glyph.png" width="190" alt="Glyph Radio theme"> | <img src="resources/screenshots/v0.4/card-aurora-light.png" width="195" alt="Aurora Vinyl Light theme"> | <img src="resources/screenshots/v0.4/card-cyber.png" width="220" alt="Cyber theme"> |
+| Real-time curved backdrop refraction & specular rim (~30 fps) | Braun / TE-inspired pocket radio with glowing red dial & lyrics pill | Spinning vinyl with Light/Dark toggle, Move/Pin & compact lyrics | Y2K brutalist acid-violet sleeve with spinning disc |
+
+| **Sunset Anime** | **Nordic** | **Soft Knit** | **Redesigned Settings (v0.4)** |
+| :---: | :---: | :---: | :---: |
+| <img src="resources/screenshots/v0.4/card-sunset.png" width="220" alt="Sunset anime Polaroid theme"> | <img src="resources/screenshots/v0.4/card-nordic.png" width="175" alt="Nordic theme"> | <img src="resources/screenshots/v0.4/card-soft-knit.png" width="180" alt="Soft Knit theme"> | <img src="resources/screenshots/v0.4/settings-v0.4.png" width="175" alt="LyricsMeter v0.4 Settings menu"> |
+| Golden-hour Polaroid card with washi tape & star knob | Full-bleed artwork with minimal floating controls | Woven tactile texture & warm rounded playback bar | Glass trays, Appearance picker & Reduce animations toggle |
+
+<p align="center">
+  <img src="resources/screenshots/v0.4/taskbar-lyrics.png" width="960" alt="LyricsMeter live taskbar strip showing upload/download speeds and synced song lyrics">
 </p>
 
 <details>
-<summary>A closer look at the player and taskbar</summary>
+<summary>Full Windows desktop view</summary>
 
 <p align="center">
-  <img src="resources/screenshots/player-and-taskbar.png" width="420" alt="LyricsMeter artwork player with playback controls, a lyric line and network speeds on the taskbar">
+  <img src="resources/screenshots/windows-desktop.png" width="920" alt="LyricsMeter on Windows with the classic player pinned at the top right and lyrics along the taskbar">
 </p>
 
 </details>
 
-Default keeps the original artwork-first black player. Eight popup presets are available under **Theme**: **Default**, **Liquid Glass**, **Glyph**, **Nordic**, **Aurora**, **Cyber**, **Sunset** and **Soft Knit**. **Theme > Customize...** opens a native Apple-inspired editor for layout, surface, typography, accents, spacing and visibility, with live player and network previews. Saved custom settings appear under **Theme > Custom**.
-
-- **Liquid Glass** uses real-time optical backdrop refraction with a crisp rim and slightly lighter blur that follows live scrolling content behind the popup. Enable **Reduce animations** in Settings to switch to the lightweight opaque/static mode.
-- **Glyph** is a Braun / Teenage Engineering-inspired pocket radio with a glowing red dial scrubber and synced lyrics inside the upper speaker grille.
-- **Aurora** features a spinning vinyl player with a one-click **Light / Dark** toggle, Move & Pin controls, and minimal synced lyrics even in compact view.
-- **Cyber** is a Y2K brutalist acid-violet CD sleeve with a spinning iridescent disc, and **Sunset** is a golden-hour anime Polaroid card with washi tape and a star knob.
-- **Matching network popups** adapt to your active player theme, **YouTube music filtering** avoids instrumental placeholder lyrics on regular videos, and **local music players** are supported automatically.
+---
 
 ## What's New in v0.4
 
-- Real-time Liquid Glass backdrop tracking (~30 fps, no per-frame `DwmFlush` stall) with slightly lighter blur.
-- **Aurora** Dark/Light toggle, minimal compact lyrics, Move/Pin in compact mode, and crisp vector icons.
-- **Glyph** synced lyrics pill + removed stray red LED progress bar.
-- Redesigned **Sunset** anime Polaroid card, **Appearance** settings trays, and **Custom Appearance** editor.
-- Bespoke **network popup** skins matching every theme.
-- Zero-delay Windows logon startup via Task Scheduler (`ONLOGON`, with `HKCU\...\Run` fallback) and a **Reduce animations** option in Settings.
-- Fixed YouTube non-music video title display and 13 GDI handle leaks in playback progress rendering.
+- **Real-time Liquid Glass:** Keeps `WDA_EXCLUDEFROMCAPTURE` active while visible and refreshes at ~30 fps without per-frame `DwmFlush` stalls — zero scroll lag or jitter, slightly lighter blur (`7.5f * s`).
+- **Aurora Vinyl overhaul:** One-click Light/Dark toggle, minimal synced lyrics in compact view, Move/Pin in compact mode, and crisp vector icons.
+- **Glyph Radio overhaul:** 1:1 Braun/TE pocket radio layout, glowing red FM needle scrubber, stray red LED bar removed, and synced lyrics inside the upper speaker grille.
+- **Redesigned Sunset & Settings:** Golden-hour anime Polaroid card, refreshed glass **Appearance** trays, **Custom Appearance** editor, and a **Reduce animations** toggle.
+- **Matching network popups:** Bespoke skins for Liquid Glass, Glyph, Aurora, Cyber, Sunset, and Soft Knit.
+- **Faster Windows startup & reliability:** Instant Task Scheduler `ONLOGON` startup (with `HKCU\...\Run` fallback), fixed YouTube non-music video title display, and fixed 13 GDI handle leaks in progress rendering.
+
+See [CHANGELOG.md](CHANGELOG.md) for full release history.
+
+---
 
 ## Install
 
-Download **LyricsMeter-Setup.exe**, run it and choose your settings. Right-click the meter to change them later.
+<p align="left">
+  <a href="https://github.com/AryanSingh64/LyricsMeter/releases/latest/download/LyricsMeter-Setup.exe">
+    <img src="https://img.shields.io/badge/DOWNLOAD_INSTALLER_(LyricsMeter--Setup.exe)-2EA043?style=for-the-badge&logo=windows&logoColor=white" height="38" alt="Download LyricsMeter-Setup.exe">
+  </a>
+  &nbsp;
+  <a href="https://github.com/AryanSingh64/LyricsMeter/releases/latest/download/LyricsMeter-v0.4.zip">
+    <img src="https://img.shields.io/badge/PORTABLE_ZIP_(v0.4)-3B82F6?style=for-the-badge&logo=files&logoColor=white" height="38" alt="Download portable LyricsMeter-v0.4.zip">
+  </a>
+</p>
 
-Prefer a portable copy? Download **LyricsMeter-v0.4.zip** from [the release](https://github.com/AryanSingh64/LyricsMeter/releases/latest), extract it and run **LyricsMeter.exe** on x64 Windows.
+- **Installer:** Download **LyricsMeter-Setup.exe**, run it, and pick your settings. Right-click the taskbar meter anytime to customize.
+- **Portable:** Download **LyricsMeter-v0.4.zip** from the [latest release](https://github.com/AryanSingh64/LyricsMeter/releases/latest), extract, and run `LyricsMeter.exe` on x64 Windows.
+
+| File | SHA-256 |
+| :--- | :--- |
+| `LyricsMeter-Setup.exe` | `32368115d9e25c307b7c372b79037e25d7bdb8c0c8cc4d51358db42407ac9c2a` |
+| `LyricsMeter-v0.4.zip` | `3dfeefaf63a16e15b71caf7c77340a0c52aa82501942f7de3a63a1d9951fe51f` |
 
 Lyrics availability depends on the song and provider. Playback controls depend on what the playing app exposes to Windows.
 
@@ -56,5 +103,16 @@ Lyrics availability depends on the song and provider. Playback controls depend o
 Run `.\build.ps1` in PowerShell to build the app. With Inno Setup 6 installed, run `.\build-installer.ps1` to build the installer. Output goes to `bin`.
 
 </details>
+
+---
+
+<p align="center">
+  <strong>Enjoying LyricsMeter?</strong> Give the repo a star — it helps other Windows users find it!
+</p>
+<p align="center">
+  <a href="https://github.com/AryanSingh64/LyricsMeter/stargazers">
+    <img src="https://img.shields.io/badge/%E2%98%85_STAR_LYRICSMETER_ON_GITHUB-E3B341?style=for-the-badge&logo=github&logoColor=111827" height="40" alt="Star LyricsMeter on GitHub">
+  </a>
+</p>
 
 Built on [NetSpeedLite by git-ysf](https://github.com/git-ysf/NetSpeedLite). Thanks to the original project and its contributors.
