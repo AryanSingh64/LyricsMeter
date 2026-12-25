@@ -9,7 +9,7 @@ foreach ($arch in @("x64", "x86", "AnyCpu", "arm")) {
 Copy-Item "$bin\LyricsMeter-x64.exe" -Destination "$bin\LyricsMeter.exe" -Force
 
 # Create portable distribution zip
-$zipPath = Join-Path $bin "LyricsMeter-v0.4.zip"
+$zipPath = Join-Path $bin "LyricsMeter-v0.4.1.zip"
 $packageFiles = @(
     (Join-Path $bin "LyricsMeter.exe"),
     (Join-Path $bin "LyricsMeter-x64.exe"),
@@ -29,7 +29,7 @@ $hashTargets = @(
     "LyricsMeter-x86.exe",
     "LyricsMeter-AnyCpu.exe",
     "LyricsMeter-arm.exe",
-    "LyricsMeter-v0.4.zip"
+    "LyricsMeter-v0.4.1.zip"
 )
 $lines = foreach ($name in $hashTargets) {
     $h = (Get-FileHash (Join-Path $bin $name) -Algorithm SHA256).Hash.ToLowerInvariant()

@@ -13,7 +13,7 @@ using System.Runtime.InteropServices;
 [assembly: ComVisible(false)]
 [assembly: Guid("82e2105d-2bfa-4c6e-821b-68d0bb1a91d2")]
 
-[assembly: AssemblyVersion("0.4.0.0")]
-[assembly: AssemblyFileVersion("0.4.0.0")]
+[assembly: AssemblyVersion("0.4.1.0")]
+[assembly: AssemblyFileVersion("0.4.1.0")]
 
-[assembly: AssemblyInformationalVersion("0.4.0")]
+[assembly: AssemblyInformationalVersion("0.4.1")]

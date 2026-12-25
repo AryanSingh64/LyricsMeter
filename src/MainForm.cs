@@ -41,7 +41,7 @@ namespace LyricsMeter
         private const string RUN_KEY = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string PREF_KEY = @"Software\LyricsMeter";
         private const string APP_NAME = "LyricsMeter";
-        private const string DISPLAY_NAME = APP_NAME + " v0.4";
+        private const string DISPLAY_NAME = APP_NAME + " v0.4.1";
         // The taskbar widget does not take focus, so menu deactivation alone can miss outside clicks.
         private delegate IntPtr MouseHook(int code, IntPtr message, IntPtr data);
         [DllImport("user32.dll", SetLastError = true)]
@@ -720,7 +720,7 @@ namespace LyricsMeter
                 StartWithWindows = IsAutoStartEnabled(),
                 ReduceAnimations = _reduceAnimations,
                 AutoUpdate = _updateState.Automatic,
-                VersionText = "v" + UpdateClient.Current.ToString(2),
+                VersionText = "v" + (UpdateClient.Current.Build > 0 ? UpdateClient.Current.ToString(3) : UpdateClient.Current.ToString(2)),
                 UpdateVersion = updateVer,
                 HasSong = hasSong,
                 HasLyrics = _lyrics != null,
