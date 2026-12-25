@@ -66,14 +66,20 @@ namespace LyricsMeter
         [StructLayout(LayoutKind.Sequential)] private struct CompositionAttribute { internal int Attribute; internal IntPtr Data; internal int Size; }
         [DllImport("user32.dll")] [return:MarshalAs(UnmanagedType.Bool)] private static extern bool SetWindowCompositionAttribute(IntPtr hwnd,ref CompositionAttribute data);
 
+        internal const float LiquidGlassLiveRadius = 9f;
+
         private static bool AccentBlur(IntPtr handle,bool enabled,ThemePalette theme)
         {
             // Capability-checked Win10/11 compositor blur. Unlike transient acrylic,
-            // this retains the live desktop backdrop for no-activate taskbar flyouts.
+            // this retains the live desktop backdrop for no-activate taskbar flyouts
+            // at full 60/120 Hz with zero capture-affinity blinking.
             IntPtr memory=IntPtr.Zero;
             try
             {
-                var policy=new AccentPolicy { State=enabled?4:0, Flags=0, Color=theme.Preset==1?(theme.Light?unchecked((int)0x48EEF3F8):unchecked((int)0x40121924)):((1<<24)|(theme.CardMid.B<<16)|(theme.CardMid.G<<8)|theme.CardMid.R) };
+                int col = theme.Preset==1
+                    ? (theme.Light ? unchecked((int)0x1CF2F7FF) : unchecked((int)0x18101828))
+                    : ((1<<24)|(theme.CardMid.B<<16)|(theme.CardMid.G<<8)|theme.CardMid.R);
+                var policy=new AccentPolicy { State=enabled?4:0, Flags=0, Color=col };
                 int size=Marshal.SizeOf(policy);memory=Marshal.AllocHGlobal(size);Marshal.StructureToPtr(policy,memory,false);
                 var data=new CompositionAttribute { Attribute=19,Data=memory,Size=size };
                 return SetWindowCompositionAttribute(handle,ref data);
@@ -124,27 +130,45 @@ namespace LyricsMeter
             try { using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"))
                 transparency &= key == null || !Equals(key.GetValue("EnableTransparency"), 0); } catch (System.Security.SecurityException) { transparency = false; }
             bool composition;
-            // True optical Liquid Glass (Preset == 1) renders its own curved
-            // Snell's-law refraction and chromatic dispersion over the live
-            // desktop backdrop, so it must NOT put a flat DWM blur slab behind it.
-            bool want = theme.Material != PopupMaterial.Solid && theme.Preset != 1 && transparency && DwmIsCompositionEnabled(out composition) == 0 && composition;
+            // Liquid Glass (Preset == 1) sits directly over Windows' real-time GPU DWM blur
+            // with matched native rounded corners (DWMWA_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND):
+            // zero blinking in screen-share/recording, 100% screenshotable, zero square corners, 60/120 Hz.
+            bool want = theme.Material != PopupMaterial.Solid && transparency && DwmIsCompositionEnabled(out composition) == 0 && composition;
             bool enabled=false;
             if(want)
             {
                 float scale=form.DeviceScale();
-                // Acrylic ignores arbitrary HWND regions on some Windows builds.
-                // Inscribe its rectangle in the rounded silhouette; the outer bevel
-                // remains clear glass, so no native material can spill past a corner.
-                host.Bevel=(int)Math.Ceiling(theme.Preset==5?9.5f*scale:theme.Radius*scale*(1-1/Math.Sqrt(2)))+1;
-                host.Bounds=Rectangle.Inflate(form.Bounds,-host.Bevel,-host.Bevel);IntPtr handle=host.Handle;
-                int dark=theme.Light?0:1,backdrop=1;
-                DwmSetWindowAttribute(handle,20,ref dark,4);DwmSetWindowAttribute(handle,38,ref backdrop,4);
-                var margins=new Margins { Left=-1,Right=-1,Top=-1,Bottom=-1 };
-                enabled=AccentBlur(handle,true,theme)&&DwmExtendFrameIntoClientArea(handle,ref margins)==0;
-                if(!enabled){backdrop=3;enabled=DwmSetWindowAttribute(handle,38,ref backdrop,4)==0;}
-                var old=host.Region;
-                using(var path=LiquidGlass.RoundedRect(new RectangleF(0,0,host.ClientSize.Width,host.ClientSize.Height),Math.Max(1,theme.Radius*scale-host.Bevel)))host.Region=new Region(path);
-                if(old!=null)old.Dispose();
+                bool isLiquid = theme.Preset == 1;
+                if (isLiquid)
+                {
+                    host.Bevel = 0;
+                    host.Bounds = form.Bounds;
+                    IntPtr handle = host.Handle;
+                    int dark = theme.Light ? 0 : 1, backdrop = 1, roundPref = 2 /* DWMWCP_ROUND */;
+                    DwmSetWindowAttribute(handle, 20, ref dark, 4);
+                    DwmSetWindowAttribute(handle, 33, ref roundPref, 4);
+                    DwmSetWindowAttribute(handle, 38, ref backdrop, 4);
+                    var margins = new Margins { Left = -1, Right = -1, Top = -1, Bottom = -1 };
+                    enabled = AccentBlur(handle, true, theme) && DwmExtendFrameIntoClientArea(handle, ref margins) == 0;
+                    if (!enabled) { backdrop = 3; enabled = DwmSetWindowAttribute(handle, 38, ref backdrop, 4) == 0; }
+                    var old = host.Region; host.Region = null; if (old != null) old.Dispose();
+                }
+                else
+                {
+                    // Acrylic ignores arbitrary HWND regions on some Windows builds.
+                    // Inscribe its rectangle in the rounded silhouette; the outer bevel
+                    // remains clear glass, so no native material can spill past a corner.
+                    host.Bevel=(int)Math.Ceiling(theme.Preset==5?9.5f*scale:theme.Radius*scale*(1-1/Math.Sqrt(2)))+1;
+                    host.Bounds=Rectangle.Inflate(form.Bounds,-host.Bevel,-host.Bevel);IntPtr handle=host.Handle;
+                    int dark=theme.Light?0:1,backdrop=1;
+                    DwmSetWindowAttribute(handle,20,ref dark,4);DwmSetWindowAttribute(handle,38,ref backdrop,4);
+                    var margins=new Margins { Left=-1,Right=-1,Top=-1,Bottom=-1 };
+                    enabled=AccentBlur(handle,true,theme)&&DwmExtendFrameIntoClientArea(handle,ref margins)==0;
+                    if(!enabled){backdrop=3;enabled=DwmSetWindowAttribute(handle,38,ref backdrop,4)==0;}
+                    var old=host.Region;
+                    using(var path=LiquidGlass.RoundedRect(new RectangleF(0,0,host.ClientSize.Width,host.ClientSize.Height),Math.Max(1,theme.Radius*scale-host.Bevel)))host.Region=new Region(path);
+                    if(old!=null)old.Dispose();
+                }
             }
             host.EnabledBackdrop=enabled;host.Sync();
             // Per-pixel alpha supplies the exact preset outline without black corners.

@@ -671,17 +671,16 @@ namespace LyricsMeter
                 }
                 else if(IsLiquidGlassCard(_theme)&&!SystemInformation.HighContrast)
                 {
+                    float glassR = (_externalPreviewBackdrop || _preview || _reduceAnimations ? _theme.Radius : PopupSurface.LiquidGlassLiveRadius) * _scale;
                     if(_reduceAnimations)
                     {
-                        // Reduce animations mode: lightweight static translucent glass (no BitBlt/DwmFlush).
-                        LiquidGlass.DrawLiquidGlassLens(g,next,null,frameRect,_theme.Radius*_scale,_theme.Light,_scale);
+                        LiquidGlass.DrawCrystalGlass(g,frameRect,glassR,Color.FromArgb(182,232,255),Color.FromArgb(206,186,255),_theme.Light,_scale,false);
                     }
                     else
                     {
-                        if(_glassBackdrop==null||_glassBackdrop.Size!=ClientSize)RefreshGlassBackdrop(true);
-                        LiquidGlass.DrawLiquidGlassLens(g,next,_glassBackdrop,frameRect,_theme.Radius*_scale,_theme.Light,_scale);
+                        LiquidGlass.DrawLiquidGlassLens(g,next,_externalPreviewBackdrop?_glassBackdrop:null,frameRect,glassR,_theme.Light,_scale);
                     }
-                    using(var cardClip=PopupSurface.Shape(frameRect,_theme,_scale))g.SetClip(cardClip);
+                    using(var cardClip=LiquidGlass.RoundedRect(frameRect,glassR))g.SetClip(cardClip);
                 }
                 else
                 {
@@ -1180,13 +1179,11 @@ namespace LyricsMeter
 
         private void SyncGlassCaptureAffinity()
         {
-            // Keep WDA_EXCLUDEFROMCAPTURE active during live optical Liquid Glass so BitBlt
-            // reads real scrolling content behind the card at ~30 fps with zero blinking/flicker.
-            // Turning on "Reduce animations" switches cleanly to WDA_NONE (screenshot/screen-share safe).
-            bool want = Visible && !_preview && !_externalPreviewBackdrop && !_reduceAnimations &&
-                        IsLiquidGlassCard(_theme) && !SystemInformation.HighContrast && IsHandleCreated;
-            if (want == _glassExcluded) return;
-            _glassExcluded = PopupSurface.SetCaptureExclusion(this, want) && want;
+            // Never set WDA_EXCLUDEFROMCAPTURE: Liquid Glass uses Windows' native GPU DWM blur
+            // underneath with matched rounded corners (zero blinking, 100% screenshot & OBS visible).
+            if (!_glassExcluded) return;
+            PopupSurface.SetCaptureExclusion(this, false);
+            _glassExcluded = false;
         }
 
         internal void SetPreviewBackdrop(Bitmap backdrop)
@@ -1205,21 +1202,7 @@ namespace LyricsMeter
         private void RefreshGlassBackdrop(bool force)
         {
             if (_externalPreviewBackdrop) return;
-            if (!IsLiquidGlassCard(_theme) || _reduceAnimations || SystemInformation.HighContrast || IsDisposed || !IsHandleCreated) return;
-            if (_preview && !force) return;
             SyncGlassCaptureAffinity();
-            long now = _clock.ElapsedMilliseconds;
-            bool moved = Location != _glassBackdropLoc || _glassBackdrop == null || _glassBackdrop.Size != ClientSize;
-            // Live real-time tracking: ~30 fps while scrolling/moving when exclusion is active
-            if (!force && !moved && now - _glassBackdropMs < 28) return;
-            var next = PopupSurface.CaptureBehind(this, _glassExcluded);
-            if (next == null) return;
-            var prev = _glassBackdrop;
-            _glassBackdrop = next;
-            _glassBackdropLoc = Location;
-            _glassBackdropMs = now;
-            if (prev != null) prev.Dispose();
-            DropCardSurface();
         }
 
         private sealed class TransportButton : Button
@@ -2737,8 +2720,7 @@ namespace LyricsMeter
             }
             else if (IsLiquidGlassCard(_theme) && !_reduceAnimations && !_externalPreviewBackdrop && !_preview && !SystemInformation.HighContrast)
             {
-                // Real-time optical Snell's-law Liquid Glass refraction (~30 fps, zero flicker/DwmFlush stall).
-                RefreshGlassBackdrop(false);
+                SyncGlassCaptureAffinity();
             }
             UpdateLyricLine();
             if (_lyricPrevText.Length > 0 && now - _lyricAnimStartMs >= LyricAnimMs) _lyricPrevText = "";

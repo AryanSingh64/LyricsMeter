@@ -495,9 +495,9 @@ namespace LyricsMeter
                 if (soft != null) soft.Dispose();
             }
 
-            // Fallback when no live screen capture is available (e.g. Reduce animations / locked desktop):
-            // high-clarity glossy optical glass with curved specular highlights.
-            DrawCrystalGlass(g, bounds, radius, Color.FromArgb(182, 232, 255), Color.FromArgb(206, 186, 255), light, scale, false);
+            // Live GPU DWM blur sits underneath when no explicit preview bitmap is passed:
+            // render crystal-clear Apple Liquid Glass glaze + meniscus dome + prismatic rim.
+            DrawCrystalGlass(g, bounds, radius, Color.FromArgb(182, 232, 255), Color.FromArgb(206, 186, 255), light, scale, true);
         }
 
         private static Bitmap SoftenBackdrop(Bitmap src, int factor)
@@ -942,14 +942,14 @@ namespace LyricsMeter
                 var state = g.Save();
                 g.SetClip(path, CombineMode.Intersect);
 
-                // 1b. Translucent optical glass glaze — ultra-clear when sitting over live GPU DWM blur,
+                // 1b. Luminous crystal-clear optical glaze when sitting over live GPU DWM blur;
                 // weighted frosted body when in Reduce animations / static fallback mode.
                 using (var body = new LinearGradientBrush(bounds,
                     liveBackdrop
-                        ? (light ? Color.FromArgb(62, 246, 250, 255) : Color.FromArgb(68, 18, 24, 38))
+                        ? (light ? Color.FromArgb(30, 250, 253, 255) : Color.FromArgb(26, 200, 224, 255))
                         : (light ? Color.FromArgb(220, 246, 248, 255) : Color.FromArgb(204, 22, 26, 40)),
                     liveBackdrop
-                        ? (light ? Color.FromArgb(44, 222, 232, 250) : Color.FromArgb(92, 10, 14, 26))
+                        ? (light ? Color.FromArgb(18, 220, 234, 255) : Color.FromArgb(42, 16, 24, 42))
                         : (light ? Color.FromArgb(204, 228, 234, 248) : Color.FromArgb(218, 12, 15, 26)), 125f))
                     g.FillPath(body, path);
 
