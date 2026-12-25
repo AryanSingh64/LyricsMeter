@@ -64,8 +64,8 @@ Eight built-in presets under **Theme** plus a full **Theme → Customize...** ed
 
 ## What's New in v0.4.6
 
-- **Zero screen-share & recording glitches** — Liquid Glass now sits over Windows' native real-time GPU blur (60/120 Hz) with zero frame-by-frame blinking in Discord, OBS, Zoom, Teams, or Snipping Tool.
-- **Screenshots work cleanly everywhere** — `Win + Shift + S`, PrintScreen, and screen recorders capture both the player and network popup with zero flicker.
+- **Real optical Liquid Glass restored** — Curved Snell's-law refraction, chromatic rim dispersion, and smooth ~30 fps live background tracking on both the music player and network popup (no flat grey box, no sharp rectangular corner, no frame-by-frame blinking).
+- **Capture-safe mode anytime** — Toggle **Reduce animations** in Settings whenever you want a crisp static glass card that stays visible in `Win + Shift + S`, Snipping Tool, Discord, and OBS.
 
 - **Smoother Liquid Glass everywhere** — Both the music player and network popup now refresh live in real time without lag, jitter, or stuck backgrounds.
 - **Easy in-app updates** — Opening the main menu silently checks for updates automatically, puts a clear red dot on **Settings →** and the bottom version pill when one is out, and adds a **Check for updates** button + auto-check toggle inside Settings.
