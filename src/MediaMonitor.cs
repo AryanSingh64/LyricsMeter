@@ -159,17 +159,29 @@ namespace LyricsMeter
         internal static async Task<T> ReadOperationAsync<T>(IAsyncOperation<T> operation, CancellationToken token)
         {
             var result = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
-            using (token.Register(() => result.TrySetCanceled()))
+            using (token.Register(() =>
             {
-                operation.Completed = (op, status) => {
+                try { operation.Cancel(); } catch (Exception) { }
+                result.TrySetCanceled();
+            }))
+            {
+                operation.Completed = (op, status) =>
+                {
+                    if (status == AsyncStatus.Canceled) { result.TrySetCanceled(); return; }
                     try { result.TrySetResult(op.GetResults()); }
                     catch (Exception error) { result.TrySetException(error); }
                 };
                 try { return await result.Task.ConfigureAwait(false); }
                 finally
                 {
-                    if (token.IsCancellationRequested) operation.Cancel();
-                    else operation.Close();
+                    if (token.IsCancellationRequested)
+                    {
+                        try { operation.Cancel(); } catch (Exception) { }
+                    }
+                    else
+                    {
+                        try { if (operation.Status != AsyncStatus.Started) operation.Close(); } catch (Exception) { }
+                    }
                 }
             }
         }

@@ -2490,47 +2490,52 @@ namespace LyricsMeter
         {
             _loadingArt = false;
             _retryArtAt = DateTime.UtcNow.AddSeconds(3);
-            if (media.Artwork == null) return;
+            var artworkRef = media.Artwork;
+            if (artworkRef == null) return;
             _loadingArt = true;
             try
             {
-                using (var timeout = new CancellationTokenSource(3000))
-                using (var stream = await MediaMonitor.ReadOperationAsync(media.Artwork.OpenReadAsync(), timeout.Token))
-                using (var reader = new DataReader(stream.GetInputStreamAt(0)))
+                byte[] bytes = await System.Threading.Tasks.Task.Run(async () =>
                 {
-                    if (stream.Size == 0 || stream.Size > 8 * 1024 * 1024)
-                        return;
-                    uint count = await MediaMonitor.ReadOperationAsync(reader.LoadAsync((uint)stream.Size), timeout.Token);
-                    if (IsDisposed || _artVersion != version) return;
-                    byte[] bytes = new byte[count];
-                    reader.ReadBytes(bytes);
-                    if (IsDisposed || _artVersion != version) return;
-                    string digest;
-                    using (var hash = System.Security.Cryptography.SHA256.Create())
-                        digest = Convert.ToBase64String(hash.ComputeHash(bytes));
-                    // Metadata and thumbnails can arrive separately. Compare the bytes
-                    // so fresh metadata can replace a delayed cover without repainting
-                    // the same image on every metadata poll.
-                    if (digest == _artDigest && _artwork != null) return;
-                    using (var data = new MemoryStream(bytes))
-                    using (var image = Image.FromStream(data))
+                    using (var timeout = new CancellationTokenSource(3000))
+                    using (var stream = await MediaMonitor.ReadOperationAsync(artworkRef.OpenReadAsync(), timeout.Token).ConfigureAwait(false))
+                    using (var reader = new DataReader(stream.GetInputStreamAt(0)))
                     {
-                        double scale = Math.Min(1, Math.Min(ClientSize.Width / (double)image.Width,
-                            Screen.FromPoint(_anchor).WorkingArea.Height / (double)image.Height));
-                        var artwork = new Bitmap(image, Math.Max(1, (int)Math.Round(image.Width * scale)),
-                            Math.Max(1, (int)Math.Round(image.Height * scale)));
-                        if (IsDisposed || _artVersion != version)
-                        {
-                            artwork.Dispose();
-                            return;
-                        }
-                        if (_artwork != null) _artwork.Dispose();
-                        _artwork = artwork;
-                        _artDigest = digest;
+                        if (stream.Size == 0 || stream.Size > 8 * 1024 * 1024)
+                            return (byte[])null;
+                        uint count = await MediaMonitor.ReadOperationAsync(reader.LoadAsync((uint)stream.Size), timeout.Token).ConfigureAwait(false);
+                        if (count == 0) return (byte[])null;
+                        byte[] buf = new byte[count];
+                        reader.ReadBytes(buf);
+                        return buf;
                     }
-                    LayoutPlayer();
-                    ArtworkChanged();
+                });
+                if (bytes == null || IsDisposed || _artVersion != version) return;
+                string digest;
+                using (var hash = System.Security.Cryptography.SHA256.Create())
+                    digest = Convert.ToBase64String(hash.ComputeHash(bytes));
+                // Metadata and thumbnails can arrive separately. Compare the bytes
+                // so fresh metadata can replace a delayed cover without repainting
+                // the same image on every metadata poll.
+                if (digest == _artDigest && _artwork != null) return;
+                using (var data = new MemoryStream(bytes))
+                using (var image = Image.FromStream(data))
+                {
+                    double scale = Math.Min(1, Math.Min(ClientSize.Width / (double)image.Width,
+                        Screen.FromPoint(_anchor).WorkingArea.Height / (double)image.Height));
+                    var artwork = new Bitmap(image, Math.Max(1, (int)Math.Round(image.Width * scale)),
+                        Math.Max(1, (int)Math.Round(image.Height * scale)));
+                    if (IsDisposed || _artVersion != version)
+                    {
+                        artwork.Dispose();
+                        return;
+                    }
+                    if (_artwork != null) _artwork.Dispose();
+                    _artwork = artwork;
+                    _artDigest = digest;
                 }
+                LayoutPlayer();
+                ArtworkChanged();
             }
             catch (Exception) { } // Media sessions can revoke artwork while switching tracks.
             finally { if (_artVersion == version) _loadingArt = false; }

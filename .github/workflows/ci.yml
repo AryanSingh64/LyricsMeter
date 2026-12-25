@@ -26,6 +26,7 @@ jobs:
         run: .\tests\run-updates.ps1
 
       - name: Verify artwork refresh
+        timeout-minutes: 2
         shell: powershell
         run: .\tests\run-cover-refresh.ps1
 
