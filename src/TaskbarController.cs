@@ -112,6 +112,10 @@ namespace LyricsMeter
         private static extern IntPtr WindowFromPoint(Point point);
         [DllImport("user32.dll")]
         private static extern IntPtr GetAncestor(IntPtr window, uint flags);
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetWindow(IntPtr window, uint cmd);
+        [DllImport("user32.dll")]
+        private static extern IntPtr GetParent(IntPtr window);
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
         private static extern int GetClassName(IntPtr window, System.Text.StringBuilder sb, int max);
         [StructLayout(LayoutKind.Sequential)]
@@ -198,17 +202,51 @@ namespace LyricsMeter
             return _placement;
         }
 
+        private static bool IsBehindWindow(IntPtr target, IntPtr other)
+        {
+            if (target == IntPtr.Zero || other == IntPtr.Zero || target == other) return false;
+            IntPtr cur = GetWindow(target, 3 /* GW_HWNDPREV */);
+            int guard = 0;
+            while (cur != IntPtr.Zero && guard++ < 256)
+            {
+                if (cur == other) return true;
+                cur = GetWindow(cur, 3 /* GW_HWNDPREV */);
+            }
+            return false;
+        }
+
+        private static IntPtr GetVisibleSiblingAbove(IntPtr child)
+        {
+            if (child == IntPtr.Zero) return IntPtr.Zero;
+            IntPtr cur = GetWindow(child, 3 /* GW_HWNDPREV */);
+            int guard = 0;
+            while (cur != IntPtr.Zero && guard++ < 64)
+            {
+                if (IsWindowVisible(cur))
+                {
+                    RECT r;
+                    if (GetWindowRect(cur, out r) && (r.Right - r.Left) > 0 && (r.Bottom - r.Top) > 0)
+                        return cur;
+                }
+                cur = GetWindow(cur, 3 /* GW_HWNDPREV */);
+            }
+            return IntPtr.Zero;
+        }
+
         internal string DescribeHit(TaskbarSurface surface)
         {
             if (surface == null || !surface.IsHandleCreated) return "handle=none";
             try
             {
+                IntPtr tray = FindWindow("Shell_TrayWnd", null);
                 var center = surface.PointToScreen(new Point(surface.Width / 2, surface.Height / 2));
                 IntPtr hit = WindowFromPoint(center);
                 var sb = new System.Text.StringBuilder(64);
                 if (hit != IntPtr.Zero) GetClassName(hit, sb, sb.Capacity);
-                return string.Format("visible={0} embedded={1} fallback={2} center={3} hit=0x{4:X}({5}) tray={6}",
-                    IsWindowVisible(surface.Handle), surface.Embedded, EmbedFallback, center, hit.ToInt64(), sb, TrayBounds);
+                bool behindTray = !surface.Embedded && IsBehindWindow(surface.Handle, tray);
+                IntPtr parent = GetParent(surface.Handle);
+                return string.Format("visible={0} embedded={1} fallback={2} behindTray={3} parent=0x{4:X} center={5} hit=0x{6:X}({7}) tray={8}",
+                    IsWindowVisible(surface.Handle), surface.Embedded, EmbedFallback, behindTray, parent.ToInt64(), center, hit.ToInt64(), sb, TrayBounds);
             }
             catch (Exception ex) { return "err=" + ex.Message; }
         }
@@ -216,6 +254,7 @@ namespace LyricsMeter
         internal void Show(TaskbarSurface surface)
         {
             if (!surface.IsHandleCreated) return;
+            IntPtr tray = FindWindow("Shell_TrayWnd", null);
             bool visible = IsWindowVisible(surface.Handle);
             if (!visible)
             {
@@ -223,19 +262,33 @@ namespace LyricsMeter
                     0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
                 return;
             }
-            // Keep the embedded widget above Shell_TrayWnd's own child windows
-            // (e.g. DesktopWindowXamlSource) WITHOUT ever detaching to HWND_TOPMOST
-            // over fullscreen apps like Discord. Transparent alpha=1 gaps naturally
-            // hit-test to Shell_TrayWnd itself, so never treat tray hits as obscured.
             if (surface.Embedded)
             {
-                IntPtr tray = FindWindow("Shell_TrayWnd", null);
-                var center = surface.PointToScreen(new Point(surface.Width / 2, surface.Height / 2));
-                IntPtr hit = WindowFromPoint(center);
-                if (hit != IntPtr.Zero && hit != surface.Handle && hit != tray && GetAncestor(hit, 2) == tray)
+                // Keep embedded widget above Shell_TrayWnd's own child windows
+                // (e.g. DesktopWindowXamlSource) without detaching over fullscreen apps.
+                IntPtr sibling = GetVisibleSiblingAbove(surface.Handle);
+                if (sibling != IntPtr.Zero)
                 {
-                    SetWindowPos(surface.Handle, HWND_TOP, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                    RECT cr, sr;
+                    if (GetWindowRect(surface.Handle, out cr) && GetWindowRect(sibling, out sr))
+                    {
+                        Rectangle childRect = Rectangle.FromLTRB(cr.Left, cr.Top, cr.Right, cr.Bottom);
+                        Rectangle sibRect = Rectangle.FromLTRB(sr.Left, sr.Top, sr.Right, sr.Bottom);
+                        if (childRect.IntersectsWith(sibRect))
+                        {
+                            SetWindowPos(surface.Handle, HWND_TOP, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                        }
+                    }
                 }
+            }
+            else if (tray != IntPtr.Zero && IsBehindWindow(surface.Handle, tray))
+            {
+                // On Windows 11, clicking the taskbar raises Shell_TrayWnd above
+                // existing HWND_TOPMOST windows — hiding AlwaysOnTop widgets behind
+                // the taskbar while still floating over fullscreen apps like Discord.
+                // Re-raise directly above Shell_TrayWnd using true Z-order check.
+                SetWindowPos(surface.Handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                AppLog.InfoOncePerMinute("reraise_topmost", "Taskbar", "Re-raised AlwaysOnTop widget above Shell_TrayWnd");
             }
         }
 

@@ -5,7 +5,7 @@
 
 <p align="center">
   <a href="https://github.com/AryanSingh64/LyricsMeter/releases/latest/download/LyricsMeter-Setup.exe">
-    <img src="https://img.shields.io/badge/DOWNLOAD_v0.4.10_FOR_WINDOWS-2EA043?style=for-the-badge&logo=windows&logoColor=white" height="44" alt="Download LyricsMeter v0.4.10 for Windows">
+    <img src="https://img.shields.io/badge/DOWNLOAD_v0.4.11_FOR_WINDOWS-2EA043?style=for-the-badge&logo=windows&logoColor=white" height="44" alt="Download LyricsMeter v0.4.11 for Windows">
   </a>
   &nbsp;&nbsp;
   <a href="https://github.com/AryanSingh64/LyricsMeter/stargazers">
@@ -62,12 +62,11 @@ Eight built-in presets under **Theme** plus a full **Theme → Customize...** ed
 
 ---
 
-## What's New in v0.4.10
+## What's New in v0.4.11
 
-- **Fixes taskbar widget disappearing after launch** — Automatically detects when Windows hides, paints over, or fails to render the embedded taskbar widget and switches safely to a topmost overlay (plus safer taskbar bounds handling on different screen/scaling setups).
-- **More reliable speed meter** — Refreshes network adapters immediately when none are ready at startup or if stats fail, instead of waiting 30 seconds or staying stuck silently.
-- **Minimal "Send logs" button** — Added a small **Send logs** pill in the **Settings** header and **Send logs to developer...** in the tray right-click menu. Saves a privacy-safe report (no IPs, MACs, Wi-Fi names, or usernames), copies it to your clipboard, and opens a pre-filled GitHub issue.
-- **Liquid Glass & lower RAM (from v0.4.9)** — Fixed black frames while recording, added cursor-reactive hover glint with glassy button hovers, removed the left-to-right sheen, and cut idle RAM down to **~10 MB** in Task Manager.
+- **Fixes widget hiding behind the Windows 11 taskbar in "Always on top" mode** — Uses real Win32 Z-order checks so Windows can't push the widget behind `Shell_TrayWnd` while still showing over fullscreen apps. (Uncheck **Always on top** if you want it tucked strictly inside the taskbar behind fullscreen apps.)
+- **Safer embedded taskbar Z-order** — Keeps embedded widgets above overlapping taskbar child windows without detaching them over fullscreen apps.
+- **Better diagnostics** — Added Z-order, parent handle, and `behindTray` details to **Send logs**.
 
 See [CHANGELOG.md](CHANGELOG.md) for full release history.
 
@@ -80,13 +79,13 @@ See [CHANGELOG.md](CHANGELOG.md) for full release history.
     <img src="https://img.shields.io/badge/DOWNLOAD_INSTALLER_(LyricsMeter--Setup.exe)-2EA043?style=for-the-badge&logo=windows&logoColor=white" height="38" alt="Download LyricsMeter-Setup.exe">
   </a>
   &nbsp;
-  <a href="https://github.com/AryanSingh64/LyricsMeter/releases/latest/download/LyricsMeter-v0.4.10.zip">
-    <img src="https://img.shields.io/badge/PORTABLE_ZIP_(v0.4.10)-3B82F6?style=for-the-badge&logo=files&logoColor=white" height="38" alt="Download portable LyricsMeter-v0.4.10.zip">
+  <a href="https://github.com/AryanSingh64/LyricsMeter/releases/latest/download/LyricsMeter-v0.4.11.zip">
+    <img src="https://img.shields.io/badge/PORTABLE_ZIP_(v0.4.11)-3B82F6?style=for-the-badge&logo=files&logoColor=white" height="38" alt="Download portable LyricsMeter-v0.4.11.zip">
   </a>
 </p>
 
 - **Installer:** Download **LyricsMeter-Setup.exe**, run it, and pick your settings. Right-click the taskbar meter anytime to customize.
-- **Portable:** Download **LyricsMeter-v0.4.10.zip** from the [latest release](https://github.com/AryanSingh64/LyricsMeter/releases/latest), extract, and run `LyricsMeter.exe` on x64 Windows.
+- **Portable:** Download **LyricsMeter-v0.4.11.zip** from the [latest release](https://github.com/AryanSingh64/LyricsMeter/releases/latest), extract, and run `LyricsMeter.exe` on x64 Windows.
 
 Lyrics availability depends on the song and provider. Playback controls depend on what the playing app exposes to Windows.
 
