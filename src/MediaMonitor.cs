@@ -16,6 +16,7 @@ namespace LyricsMeter
         internal long ArtworkRevision;
         internal double Duration;
         internal double? Position;
+        internal bool IsPlaying;
 
         internal bool IsBrowser
         {
@@ -106,10 +107,11 @@ namespace LyricsMeter
 
         internal async Task<PlayingMedia> GetNowPlayingAsync(bool includePaused = false)
         {
+            PlayingMedia sessionMedia = null;
             try
             {
-                PlayingMedia media = await ReadMediaSessionAsync(includePaused).ConfigureAwait(false);
-                if (media != null) return media;
+                sessionMedia = await ReadMediaSessionAsync(includePaused).ConfigureAwait(false);
+                if (sessionMedia != null && sessionMedia.IsPlaying) return sessionMedia;
             }
             catch (Exception)
             {
@@ -117,10 +119,19 @@ namespace LyricsMeter
                 _manager = null;
             }
 
+            // Only fall back to audible-process detection when no SMTC session is playing.
+            // If we already hold a paused SMTC song, only yield to a real local player
+            // (VLC, foobar2000, MusicBee, etc.) that has an actual track title — never let
+            // Discord/notification sounds steal focus from a paused song.
             int pid;
             string app = AudioPlayback.FindAudibleApp(out pid);
-            if (app == null) return null;
-            return TryBuildLocalMedia(app, pid) ?? new PlayingMedia { Source = app };
+            if (app != null)
+            {
+                var local = TryBuildLocalMedia(app, pid);
+                if (local != null) { local.IsPlaying = true; return local; }
+                if (sessionMedia == null) return new PlayingMedia { Source = app, IsPlaying = true };
+            }
+            return sessionMedia;
         }
 
         private static readonly Regex LocalPlayerNames = new Regex(
@@ -196,78 +207,151 @@ namespace LyricsMeter
 
                 var current = _manager.GetCurrentSession();
                 var sessions = new[] { current }.Concat(_manager.GetSessions()).Where(s => s != null).Distinct().ToArray();
-                foreach (bool paused in includePaused ? new[]{false,true} : new[]{false})
-                foreach (var session in sessions)
-                {
-                    var media = new PlayingMedia();
-                    double rate;
-                    try
-                    {
-                        var info = session.GetPlaybackInfo();
-                        if (info.PlaybackStatus != (paused ? GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused : GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing))
-                            continue;
-                        media.Session = session;
-                        media.Source = session.SourceAppUserModelId;
-                        rate = (info.PlaybackRate.HasValue && info.PlaybackRate.Value > 0) ? info.PlaybackRate.Value : 1.0;
-                    }
-                    catch (Exception) { continue; } // Session closed during enumeration.
 
+                GlobalSystemMediaTransportControlsSession observedSession;
+                bool observedHasSong;
+                lock (_sessionLock)
+                {
+                    observedSession = _observed;
+                    observedHasSong = _metadata != null && _metadata.HasSong;
+                }
+
+                // Collect active session states once so we never jump away on pause.
+                GlobalSystemMediaTransportControlsSession observedPlaying = null;
+                GlobalSystemMediaTransportControlsSession observedPaused = null;
+                GlobalSystemMediaTransportControlsSession otherPlaying = null;
+                GlobalSystemMediaTransportControlsSession otherPaused = null;
+                for (int i = 0; i < sessions.Length; i++)
+                {
+                    var s = sessions[i];
                     try
                     {
-                        var timeline = session.GetTimelineProperties();
-                        media.Duration = Math.Max(0, (timeline.EndTime - timeline.StartTime).TotalSeconds);
-                        if (timeline.LastUpdatedTime.Year > 1970)
+                        var status = s.GetPlaybackInfo().PlaybackStatus;
+                        bool isObs = (observedSession != null && s == observedSession);
+                        if (status == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing)
                         {
-                            double elapsed = Math.Max(0, (DateTimeOffset.UtcNow - timeline.LastUpdatedTime).TotalSeconds);
-                            double position = (timeline.Position - timeline.StartTime).TotalSeconds + (paused ? 0 : elapsed * rate);
-                            if (media.Duration > 0) position = Math.Min(media.Duration, position);
-                            media.Position = Math.Max(0, position);
+                            if (isObs) observedPlaying = s;
+                            else if (otherPlaying == null) otherPlaying = s;
+                        }
+                        else if (status == GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused)
+                        {
+                            if (isObs) observedPaused = s;
+                            else if (otherPaused == null) otherPaused = s;
                         }
                     }
-                    catch (Exception) { } // Some browsers omit the playback clock.
+                    catch (Exception) { } // Session closed during enumeration.
+                }
 
-                    bool sessionSwitched = Observe(session);
-                    bool durationChanged = _lastTimelineDuration >= 0 && Math.Abs(media.Duration - _lastTimelineDuration) > 1.5;
-                    _lastTimelineDuration = media.Duration;
-                    bool changed = Interlocked.Exchange(ref _metadataChanged, 0) != 0;
-                    if (sessionSwitched || durationChanged || changed) _metadata = null;
-                    if (_metadata == null || sessionSwitched || durationChanged || changed || DateTime.UtcNow >= _nextMetadata)
+                // Priority order (sticky source):
+                // 1. Keep current session if it is Playing (track changes update in place).
+                // 2. Switch immediately if another session starts Playing.
+                // 3. Keep current session if it is still open & Paused (never lose focus on pause!).
+                // 4. Only if current session closed/stopped, fall back to another open Paused session.
+                GlobalSystemMediaTransportControlsSession chosen = observedPlaying;
+                bool chosenPaused = false;
+                if (chosen == null && otherPlaying != null)
+                {
+                    // Avoid letting a stray non-song chat/voice app steal focus from a paused song.
+                    string otherId = "";
+                    try { otherId = otherPlaying.SourceAppUserModelId ?? ""; } catch (Exception) { }
+                    bool looksLikeChatNoise = otherId.IndexOf("discord", StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (observedPaused != null && observedHasSong && looksLikeChatNoise)
                     {
-                        try
+                        chosen = observedPaused;
+                        chosenPaused = true;
+                    }
+                    else
+                    {
+                        chosen = otherPlaying;
+                    }
+                }
+                else if (chosen == null && observedPaused != null)
+                {
+                    chosen = observedPaused;
+                    chosenPaused = true;
+                }
+                else if (chosen == null && otherPaused != null && (includePaused || observedSession != null))
+                {
+                    chosen = otherPaused;
+                    chosenPaused = true;
+                }
+
+                if (chosen == null)
+                {
+                    Observe(null);
+                    return null;
+                }
+
+                var media = new PlayingMedia { IsPlaying = !chosenPaused };
+                double rate = 1.0;
+                try
+                {
+                    var info = chosen.GetPlaybackInfo();
+                    media.Session = chosen;
+                    media.Source = chosen.SourceAppUserModelId;
+                    rate = (info.PlaybackRate.HasValue && info.PlaybackRate.Value > 0) ? info.PlaybackRate.Value : 1.0;
+                }
+                catch (Exception)
+                {
+                    Observe(null);
+                    return null;
+                }
+
+                try
+                {
+                    var timeline = chosen.GetTimelineProperties();
+                    media.Duration = Math.Max(0, (timeline.EndTime - timeline.StartTime).TotalSeconds);
+                    if (timeline.LastUpdatedTime.Year > 1970)
+                    {
+                        double elapsed = Math.Max(0, (DateTimeOffset.UtcNow - timeline.LastUpdatedTime).TotalSeconds);
+                        double position = (timeline.Position - timeline.StartTime).TotalSeconds + (chosenPaused ? 0 : elapsed * rate);
+                        if (media.Duration > 0) position = Math.Min(media.Duration, position);
+                        media.Position = Math.Max(0, position);
+                    }
+                }
+                catch (Exception) { } // Some browsers omit the playback clock.
+
+                bool sessionSwitched = Observe(chosen);
+                if (sessionSwitched) AppLog.InfoOncePerMinute("media_sw_" + (media.Source ?? ""), "Media", "Active session: " + media.AppName + (chosenPaused ? " (paused)" : " (playing)"));
+                bool durationChanged = _lastTimelineDuration >= 0 && Math.Abs(media.Duration - _lastTimelineDuration) > 1.5;
+                _lastTimelineDuration = media.Duration;
+                bool changed = Interlocked.Exchange(ref _metadataChanged, 0) != 0;
+                if (sessionSwitched || durationChanged || changed) _metadata = null;
+                if (_metadata == null || sessionSwitched || durationChanged || changed || DateTime.UtcNow >= _nextMetadata)
+                {
+                    try
+                    {
+                        var item = await ReadOperationAsync(chosen.TryGetMediaPropertiesAsync(), timeout.Token).ConfigureAwait(false);
+                        media.Title = item.Title;
+                        media.Artist = item.Artist;
+                        media.Album = item.AlbumTitle;
+                        media.Artwork = item.Thumbnail;
+                        media.ArtworkRevision = ++_artworkRevision;
+                        if (!media.IsBrowser && !string.IsNullOrEmpty(media.Title))
                         {
-                            var item = await ReadOperationAsync(session.TryGetMediaPropertiesAsync(), timeout.Token).ConfigureAwait(false);
-                            media.Title = item.Title;
-                            media.Artist = item.Artist;
-                            media.Album = item.AlbumTitle;
-                            media.Artwork = item.Thumbnail;
-                            media.ArtworkRevision = ++_artworkRevision;
-                            if (!media.IsBrowser && !string.IsNullOrEmpty(media.Title))
+                            media.Title = LyricsLookup.CleanLocalFilename(media.Title);
+                            if (string.IsNullOrWhiteSpace(media.Artist))
                             {
-                                media.Title = LyricsLookup.CleanLocalFilename(media.Title);
-                                if (string.IsNullOrWhiteSpace(media.Artist))
+                                int split = media.Title.IndexOf(" - ", StringComparison.Ordinal);
+                                if (split > 0 && split + 3 < media.Title.Length)
                                 {
-                                    int split = media.Title.IndexOf(" - ", StringComparison.Ordinal);
-                                    if (split > 0 && split + 3 < media.Title.Length)
-                                    {
-                                        media.Artist = LyricsLookup.StripUploadPrefix(media.Title.Substring(0, split)).Trim();
-                                        media.Title = media.Title.Substring(split + 3).Trim();
-                                    }
+                                    media.Artist = LyricsLookup.StripUploadPrefix(media.Title.Substring(0, split)).Trim();
+                                    media.Title = media.Title.Substring(split + 3).Trim();
                                 }
                             }
-                            _metadata = media;
-                            _nextMetadata = DateTime.UtcNow.AddSeconds(media.HasSong ? 3 : 1);
                         }
-                        catch (Exception) { }
+                        _metadata = media;
+                        _nextMetadata = DateTime.UtcNow.AddSeconds(media.HasSong ? 3 : 1);
                     }
-                    if (_metadata != null && _metadata != media)
-                    {
-                        media.Title = _metadata.Title; media.Artist = _metadata.Artist;
-                        media.Album = _metadata.Album; media.Artwork = _metadata.Artwork;
-                        media.ArtworkRevision = _metadata.ArtworkRevision;
-                    }
-                    return media;
+                    catch (Exception) { }
                 }
-                return null;
+                if (_metadata != null && _metadata != media)
+                {
+                    media.Title = _metadata.Title; media.Artist = _metadata.Artist;
+                    media.Album = _metadata.Album; media.Artwork = _metadata.Artwork;
+                    media.ArtworkRevision = _metadata.ArtworkRevision;
+                }
+                return media;
             }
         }
     }

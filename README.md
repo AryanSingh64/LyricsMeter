@@ -5,7 +5,7 @@
 
 <p align="center">
   <a href="https://github.com/AryanSingh64/LyricsMeter/releases/latest/download/LyricsMeter-Setup.exe">
-    <img src="https://img.shields.io/badge/DOWNLOAD_v0.4.11_FOR_WINDOWS-2EA043?style=for-the-badge&logo=windows&logoColor=white" height="44" alt="Download LyricsMeter v0.4.11 for Windows">
+    <img src="https://img.shields.io/badge/DOWNLOAD_v0.4.12_FOR_WINDOWS-2EA043?style=for-the-badge&logo=windows&logoColor=white" height="44" alt="Download LyricsMeter v0.4.12 for Windows">
   </a>
   &nbsp;&nbsp;
   <a href="https://github.com/AryanSingh64/LyricsMeter/stargazers">
@@ -62,11 +62,11 @@ Eight built-in presets under **Theme** plus a full **Theme → Customize...** ed
 
 ---
 
-## What's New in v0.4.11
+## What's New in v0.4.12
 
-- **Fixes widget hiding behind the Windows 11 taskbar in "Always on top" mode** — Uses real Win32 Z-order checks so Windows can't push the widget behind `Shell_TrayWnd` while still showing over fullscreen apps. (Uncheck **Always on top** if you want it tucked strictly inside the taskbar behind fullscreen apps.)
-- **Safer embedded taskbar Z-order** — Keeps embedded widgets above overlapping taskbar child windows without detaching them over fullscreen apps.
-- **Better diagnostics** — Added Z-order, parent handle, and `behindTray` details to **Send logs**.
+- **Sticky media source (no more losing focus on pause)** — Pausing your song now keeps that app's song, cover art, and lyrics locked on screen instead of jumping to another app or Discord noise. It only switches when you change the track, start playing somewhere else, or close that player window.
+- **Fixes widget hiding behind the Windows 11 taskbar (from v0.4.11)** — Keeps **Always on top** widgets properly above `Shell_TrayWnd` using real Win32 Z-order checks.
+- **Minimal "Send logs" button & reliability (from v0.4.10)** — Privacy-safe diagnostic report pill in **Settings** and the tray menu, plus faster speed meter adapter recovery.
 
 See [CHANGELOG.md](CHANGELOG.md) for full release history.
 
@@ -79,13 +79,13 @@ See [CHANGELOG.md](CHANGELOG.md) for full release history.
     <img src="https://img.shields.io/badge/DOWNLOAD_INSTALLER_(LyricsMeter--Setup.exe)-2EA043?style=for-the-badge&logo=windows&logoColor=white" height="38" alt="Download LyricsMeter-Setup.exe">
   </a>
   &nbsp;
-  <a href="https://github.com/AryanSingh64/LyricsMeter/releases/latest/download/LyricsMeter-v0.4.11.zip">
-    <img src="https://img.shields.io/badge/PORTABLE_ZIP_(v0.4.11)-3B82F6?style=for-the-badge&logo=files&logoColor=white" height="38" alt="Download portable LyricsMeter-v0.4.11.zip">
+  <a href="https://github.com/AryanSingh64/LyricsMeter/releases/latest/download/LyricsMeter-v0.4.12.zip">
+    <img src="https://img.shields.io/badge/PORTABLE_ZIP_(v0.4.12)-3B82F6?style=for-the-badge&logo=files&logoColor=white" height="38" alt="Download portable LyricsMeter-v0.4.12.zip">
   </a>
 </p>
 
 - **Installer:** Download **LyricsMeter-Setup.exe**, run it, and pick your settings. Right-click the taskbar meter anytime to customize.
-- **Portable:** Download **LyricsMeter-v0.4.11.zip** from the [latest release](https://github.com/AryanSingh64/LyricsMeter/releases/latest), extract, and run `LyricsMeter.exe` on x64 Windows.
+- **Portable:** Download **LyricsMeter-v0.4.12.zip** from the [latest release](https://github.com/AryanSingh64/LyricsMeter/releases/latest), extract, and run `LyricsMeter.exe` on x64 Windows.
 
 Lyrics availability depends on the song and provider. Playback controls depend on what the playing app exposes to Windows.
 

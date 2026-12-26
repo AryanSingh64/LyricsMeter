@@ -23,7 +23,7 @@ namespace LyricsMeter
         private enum TaskbarItem { None, Speed, Transport, Lyrics }
         private TaskbarItem _hoverItem;
         private const float HorizontalPadding = 12f;
-        private readonly Timer _pauseGrace = new Timer { Interval = 10000 };
+        private readonly Timer _pauseGrace = new Timer { Interval = 2000 };
         private PlayingMedia _pendingMedia;
         private int _lyricsRevision;
         private Rectangle WidgetBounds { get { return _display.RectangleToScreen(_display.ClientRectangle); } }
@@ -41,7 +41,7 @@ namespace LyricsMeter
         private const string RUN_KEY = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string PREF_KEY = @"Software\LyricsMeter";
         private const string APP_NAME = "LyricsMeter";
-        private const string DISPLAY_NAME = APP_NAME + " v0.4.11";
+        private const string DISPLAY_NAME = APP_NAME + " v0.4.12";
         // The taskbar widget does not take focus, so menu deactivation alone can miss outside clicks.
         private delegate IntPtr MouseHook(int code, IntPtr message, IntPtr data);
         [DllImport("user32.dll", SetLastError = true)]
