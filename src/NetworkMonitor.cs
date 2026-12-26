@@ -19,6 +19,8 @@ namespace LyricsMeter
         private long _lastTimestamp = 0;
         private bool _isFirstSample = true;
         private int _sampleCount = 0;
+        private int _zeroStreak = 0;
+        private string _lastAdapterSummary = "";
 
         public long SessionDownloadBytes { get; private set; }
         public long SessionUploadBytes { get; private set; }
@@ -40,8 +42,12 @@ namespace LyricsMeter
 
         public void Dispose()
         {
-            NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
-            NetworkChange.NetworkAvailabilityChanged -= OnNetworkChanged;
+            try
+            {
+                NetworkChange.NetworkAddressChanged -= OnNetworkChanged;
+                NetworkChange.NetworkAvailabilityChanged -= OnNetworkChanged;
+            }
+            catch { }
         }
 
         public void ResetSessionStats()
@@ -61,6 +67,7 @@ namespace LyricsMeter
                 try
                 {
                     NetworkInterface[] all = NetworkInterface.GetAllNetworkInterfaces();
+                    var summary = new System.Text.StringBuilder();
                     foreach (NetworkInterface ni in all)
                     {
                         if (ni.OperationalStatus == OperationalStatus.Up &&
@@ -68,27 +75,48 @@ namespace LyricsMeter
                             ni.NetworkInterfaceType != NetworkInterfaceType.Tunnel)
                         {
                             _cachedInterfaces.Add(ni);
+                            if (summary.Length > 0) summary.Append(", ");
+                            summary.Append(ni.NetworkInterfaceType).Append('(').Append(ni.Speed / 1000000).Append("Mbps)");
                         }
                     }
+                    _lastAdapterSummary = summary.Length > 0 ? summary.ToString() : "none-up";
+                    AppLog.InfoOncePerMinute("net_if_" + _lastAdapterSummary, "Network", "Active adapters (" + _cachedInterfaces.Count + "): " + _lastAdapterSummary);
                 }
-                catch {}
+                catch (Exception ex)
+                {
+                    _lastAdapterSummary = "error:" + ex.GetType().Name;
+                    AppLog.Error("Network.Refresh", ex);
+                }
                 if (previous.Count != _cachedInterfaces.Count || _cachedInterfaces.Exists(network => !previous.Contains(network.Id)))
                     _isFirstSample = true;
             }
         }
 
+        internal string DescribeState()
+        {
+            lock (_cachedInterfaces)
+            {
+                return string.Format("adapters={0} [{1}] sessionDown={2} sessionUp={3}",
+                    _cachedInterfaces.Count, _lastAdapterSummary, FormatBytes(SessionDownloadBytes), FormatBytes(SessionUploadBytes));
+            }
+        }
+
         public NetworkSpeedSample GetCurrentSpeed()
         {
-            // Periodically refresh interfaces every 30 samples (30s) in case network changed without OS event
+            // Refresh immediately if no adapter was found yet; otherwise every 30s.
             _sampleCount++;
-            if (_sampleCount >= 30)
+            bool empty;
+            lock (_cachedInterfaces) empty = _cachedInterfaces.Count == 0;
+            if (empty || _sampleCount >= 30 || _zeroStreak >= 10)
             {
                 _sampleCount = 0;
+                _zeroStreak = 0;
                 RefreshInterfaces();
             }
 
             long currentIn = 0;
             long currentOut = 0;
+            int readOk = 0;
 
             lock (_cachedInterfaces)
             {
@@ -99,10 +127,16 @@ namespace LyricsMeter
                         IPInterfaceStatistics stats = _cachedInterfaces[i].GetIPStatistics();
                         currentIn += stats.BytesReceived;
                         currentOut += stats.BytesSent;
+                        readOk++;
                     }
-                    catch {}
+                    catch (Exception ex)
+                    {
+                        AppLog.InfoOncePerMinute("net_stat_err_" + i, "Network", "GetIPStatistics failed on " + _cachedInterfaces[i].NetworkInterfaceType + ": " + ex.Message);
+                    }
                 }
             }
+            if (readOk == 0) _zeroStreak++;
+            else _zeroStreak = 0;
 
             long currentTimestamp = Stopwatch.GetTimestamp();
 

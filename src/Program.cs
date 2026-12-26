@@ -63,6 +63,20 @@ namespace LyricsMeter
                             Thread.Sleep(250);
                         Application.EnableVisualStyles();
                         Application.SetCompatibleTextRenderingDefault(false);
+                        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
+                        Application.ThreadException += (s, e) => AppLog.Error("UIThread", e.Exception);
+                        AppDomain.CurrentDomain.UnhandledException += (s, e) =>
+                        {
+                            var ex = e.ExceptionObject as Exception;
+                            if (ex != null) AppLog.Error("AppDomain", ex);
+                            else AppLog.Error("AppDomain", Convert.ToString(e.ExceptionObject));
+                        };
+                        System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (s, e) =>
+                        {
+                            AppLog.Error("TaskScheduler", e.Exception);
+                            e.SetObserved();
+                        };
+                        AppLog.Info("Startup", "Starting LyricsMeter v" + UpdateClient.Current.ToString(3) + " | " + AppLog.WindowsVersionSummary());
                         Application.Run(new MainForm());
                     }
                     finally

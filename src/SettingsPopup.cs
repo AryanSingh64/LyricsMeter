@@ -99,6 +99,7 @@ namespace LyricsMeter
         private readonly AeroButton _resetStatsBtn;
         private readonly AeroButton _taskMgrBtn;
         private readonly AeroButton _checkUpdateBtn;
+        private readonly AeroButton _sendLogsBtn;
         private readonly StyledCheck _startupCheck;
         private readonly StyledCheck _reduceAnimCheck;
         private readonly StyledCheck _autoUpdateCheck;
@@ -134,6 +135,7 @@ namespace LyricsMeter
         internal Action StartWithWindowsClicked;
         internal Action<bool> ReduceAnimationsChanged;
         internal Action CheckUpdatesClicked;
+        internal Action SendLogsClicked;
         internal Action<bool> AutoUpdateChanged;
         internal Action UpdateBadgeClicked;
         internal Action ExitClicked;
@@ -346,6 +348,10 @@ namespace LyricsMeter
                 else { if (CheckUpdatesClicked != null) CheckUpdatesClicked(); }
             };
 
+            _sendLogsBtn = new AeroButton("Send logs", Color.FromArgb(46, 52, 74), Color.FromArgb(26, 30, 46), Color.FromArgb(148, 162, 210));
+            _sendLogsBtn.Click += (s, e) => { Hide(); if (SendLogsClicked != null) SendLogsClicked(); };
+            _tips.SetToolTip(_sendLogsBtn, "Copy & save diagnostic logs for the developer");
+
             _startupCheck = new StyledCheck("Start with Windows");
             _startupCheck.CheckedChanged += (s, e) => { if (!_syncing && StartWithWindowsClicked != null) StartWithWindowsClicked(); };
 
@@ -368,7 +374,7 @@ namespace LyricsMeter
                 _lblWidth, _autoWidthCheck, _widthStepper,
                 _lblSpace, _lblSpaceCap, _spacingStepper, _lblGapCap, _gapStepper,
                 _lblSrc, _viewLyricsBtn,
-                _resetStatsBtn, _taskMgrBtn, _checkUpdateBtn, _startupCheck, _reduceAnimCheck, _autoUpdateCheck, _exitBtn
+                _resetStatsBtn, _taskMgrBtn, _checkUpdateBtn, _sendLogsBtn, _startupCheck, _reduceAnimCheck, _autoUpdateCheck, _exitBtn
             });
 
             ApplyLayout();
@@ -550,6 +556,7 @@ namespace LyricsMeter
             _resetStatsBtn.Visible = isSet;
             _taskMgrBtn.Visible = isSet;
             _checkUpdateBtn.Visible = isSet;
+            _sendLogsBtn.Visible = isSet;
             _startupCheck.Visible = isSet;
             _reduceAnimCheck.Visible = isSet;
             _autoUpdateCheck.Visible = isSet;
@@ -592,9 +599,16 @@ namespace LyricsMeter
                 _backButton.SetScale(_scale);
                 _backButton.Font = ThemePalette.MakeFont(ThemePalette.UiFamily, S(11.5f), true);
                 _backButton.Bounds = new Rectangle(padX, S(16), S(80), S(32));
-                _subTitle.Bounds = new Rectangle(padX + S(92), S(16), innerW - S(92), S(32));
+                int logsW = isSet ? S(82) : 0;
+                _subTitle.Bounds = new Rectangle(padX + S(92), S(16), innerW - S(92) - (isSet ? logsW + S(8) : 0), S(32));
                 _subTitle.Font = ThemePalette.MakeFont(ThemePalette.UiFamily, S(17.5f), true);
                 _subTitle.Text = _page.ToString();
+                if (isSet)
+                {
+                    _sendLogsBtn.SetScale(_scale);
+                    _sendLogsBtn.Font = ThemePalette.MakeFont(ThemePalette.UiFamily, S(10.5f), true);
+                    _sendLogsBtn.Bounds = new Rectangle(rightEdge - logsW, S(18), logsW, S(28));
+                }
 
                 int y = S(58);
 

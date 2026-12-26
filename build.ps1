@@ -53,6 +53,7 @@ $srcFiles = @(
     (Join-Path $PSScriptRoot "src\NetworkMonitor.cs"),
     (Join-Path $PSScriptRoot "src\TaskbarController.cs"),
     (Join-Path $PSScriptRoot "src\DarkMenuRenderer.cs"),
+    (Join-Path $PSScriptRoot "src\AppLog.cs"),
     (Join-Path $PSScriptRoot "src\Properties\AssemblyInfo.cs")
 )
 

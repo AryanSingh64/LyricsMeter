@@ -41,7 +41,7 @@ namespace LyricsMeter
         private const string RUN_KEY = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string PREF_KEY = @"Software\LyricsMeter";
         private const string APP_NAME = "LyricsMeter";
-        private const string DISPLAY_NAME = APP_NAME + " v0.4.9";
+        private const string DISPLAY_NAME = APP_NAME + " v0.4.10";
         // The taskbar widget does not take focus, so menu deactivation alone can miss outside clicks.
         private delegate IntPtr MouseHook(int code, IntPtr message, IntPtr data);
         [DllImport("user32.dll", SetLastError = true)]
@@ -834,6 +834,7 @@ namespace LyricsMeter
                     SyncSettingsPopup();
                 };
                 _settingsPopup.CheckUpdatesClicked = () => CheckUpdates(true);
+                _settingsPopup.SendLogsClicked = () => AppLog.SendToDeveloper(this, BuildDiagnosticState());
                 _settingsPopup.AutoUpdateChanged = val =>
                 {
                     _updateState.Automatic = val;
@@ -895,7 +896,19 @@ namespace LyricsMeter
                     RenderFlyout();
                 }
             }
-            catch {}
+            catch (Exception ex) { AppLog.Error("Timer_Tick", ex); }
+        }
+
+        private string BuildDiagnosticState()
+        {
+            var sb = new System.Text.StringBuilder();
+            sb.AppendLine("Taskbar:   " + _taskbar.DescribeHit(_display));
+            sb.AppendLine(string.Format("Settings:  Speed={0} Lyrics={1} Transport={2} AlwaysOnTop={3} ReduceAnim={4} Theme={5} DPI={6:0.00}",
+                _showSpeed, _showTaskbarText, _showTransport, _taskbar.AlwaysOnTop, _reduceAnimations, _themeIndex, _dpiScale));
+            sb.AppendLine("Widget:    loc=" + _widgetLocation + " size=" + _widgetSize + " hasDisplay=" + HasDisplay);
+            sb.AppendLine("Network:   " + _monitor.DescribeState());
+            sb.AppendLine("Media:     " + (_nowPlaying == null ? "none" : ("app=" + (_nowPlaying.AppName ?? "?") + " hasSong=" + _nowPlaying.HasSong + " hasLyrics=" + (_lyrics != null))));
+            return sb.ToString();
         }
 
         private void UpdateSampleState(NetworkSpeedSample sample)
@@ -1427,6 +1440,8 @@ namespace LyricsMeter
             }
         }
 
+        private int _layeredErrorCount;
+
         private void CommitLayeredBitmap(Bitmap bitmap)
         {
             _gfx.Flush(FlushIntention.Sync);
@@ -1436,7 +1451,24 @@ namespace LyricsMeter
             var blend = new BLENDFUNCTION { BlendOp = AC_SRC_OVER, SourceConstantAlpha = 255, AlphaFormat = AC_SRC_ALPHA };
             if (!_display.IsHandleCreated) return;
             if (UpdateLayeredWindow(_display.Handle, IntPtr.Zero, ref dst, ref size, _surfaceDc, ref source, 0, ref blend, ULW_ALPHA))
+            {
+                _layeredErrorCount = 0;
                 _display.SyncFrameSize(bitmap.Size);
+            }
+            else
+            {
+                int err = Marshal.GetLastWin32Error();
+                _layeredErrorCount++;
+                if (_layeredErrorCount <= 3 || _layeredErrorCount % 30 == 0)
+                    AppLog.Error("UpdateLayeredWindow", string.Format("failed err={0} embedded={1} fallback={2} loc={3} size={4}",
+                        err, _display.Embedded, _taskbar.EmbedFallback, _widgetLocation, bitmap.Size));
+                if (_display.Embedded && !_taskbar.EmbedFallback)
+                {
+                    _taskbar.EmbedFallback = true;
+                    AppLog.Warn("Taskbar", "Auto-switching to detached topmost overlay after UpdateLayeredWindow failure (err=" + err + ")");
+                    try { BeginInvoke((Action)(() => RefreshLayout())); } catch { }
+                }
+            }
         }
 
         private void ReleaseSurface()
@@ -1566,6 +1598,7 @@ namespace LyricsMeter
             _contextMenu.Items.Add(resetItem);
             _contextMenu.Items.Add(taskMgrItem);
             _contextMenu.Items.Add(_startWithWindowsItem);
+            _contextMenu.Items.Add(new ToolStripMenuItem("Send logs to developer...", null, (s, e) => AppLog.SendToDeveloper(this, BuildDiagnosticState())));
             _contextMenu.Items.Add(new ToolStripSeparator());
             _contextMenu.Items.Add(exitItem);
             foreach (ToolStripItem item in _contextMenu.Items)

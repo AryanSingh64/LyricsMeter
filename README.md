@@ -5,7 +5,7 @@
 
 <p align="center">
   <a href="https://github.com/AryanSingh64/LyricsMeter/releases/latest/download/LyricsMeter-Setup.exe">
-    <img src="https://img.shields.io/badge/DOWNLOAD_v0.4.9_FOR_WINDOWS-2EA043?style=for-the-badge&logo=windows&logoColor=white" height="44" alt="Download LyricsMeter v0.4.9 for Windows">
+    <img src="https://img.shields.io/badge/DOWNLOAD_v0.4.10_FOR_WINDOWS-2EA043?style=for-the-badge&logo=windows&logoColor=white" height="44" alt="Download LyricsMeter v0.4.10 for Windows">
   </a>
   &nbsp;&nbsp;
   <a href="https://github.com/AryanSingh64/LyricsMeter/stargazers">
@@ -62,14 +62,12 @@ Eight built-in presets under **Theme** plus a full **Theme → Customize...** ed
 
 ---
 
-## What's New in v0.4.9
+## What's New in v0.4.10
 
-- **No more black card while recording** — Liquid Glass now skips screen-recording/click-through overlays and rejects blank or pure-black frames from apps underneath, falling back cleanly to the window below or your wallpaper. Screenshots and screen recordings stay clear with zero blinking and zero extra toggles.
-- **Cursor-reactive Liquid Glass hover** — Removed the distracting left-to-right sweeping sheen and added a smooth light glint that follows your cursor across both the music player and network popup, plus cleaner glassy hover pills on playback buttons.
-- **Much lower RAM usage** — Reuses capture and refraction buffers instead of reallocating them every frame, fixes a background capture leak after closing popups, disposes unused caches (and Settings when **Reduce animations** is on), and trims idle memory automatically — down to **~10 MB** in Task Manager when idle (`~30 MB` private commit) with zero loss in resolution or effects.
-- **Easy in-app updates** — Opening the main menu checks for updates automatically, shows a red dot on **Settings →** and the bottom version pill when one is available, and includes a **Check for updates** button inside Settings.
-- **Aurora Vinyl, Glyph Radio, Sunset & Cyber** — Light/Dark mode toggle and compact lyrics on Aurora, Braun-style red tuning needle and top-grille lyrics on Glyph, golden-hour anime Polaroid Sunset card, and lighter Cyber rendering.
-- **Faster startup & smarter lyrics** — Starts right away with Windows, handles regular YouTube videos cleanly without weird placeholder lyrics, supports local music players, and includes a **Reduce animations** performance mode.
+- **Fixes taskbar widget disappearing after launch** — Automatically detects when Windows hides, paints over, or fails to render the embedded taskbar widget and switches safely to a topmost overlay (plus safer taskbar bounds handling on different screen/scaling setups).
+- **More reliable speed meter** — Refreshes network adapters immediately when none are ready at startup or if stats fail, instead of waiting 30 seconds or staying stuck silently.
+- **Minimal "Send logs" button** — Added a small **Send logs** pill in the **Settings** header and **Send logs to developer...** in the tray right-click menu. Saves a privacy-safe report (no IPs, MACs, Wi-Fi names, or usernames), copies it to your clipboard, and opens a pre-filled GitHub issue.
+- **Liquid Glass & lower RAM (from v0.4.9)** — Fixed black frames while recording, added cursor-reactive hover glint with glassy button hovers, removed the left-to-right sheen, and cut idle RAM down to **~10 MB** in Task Manager.
 
 See [CHANGELOG.md](CHANGELOG.md) for full release history.
 
@@ -82,13 +80,13 @@ See [CHANGELOG.md](CHANGELOG.md) for full release history.
     <img src="https://img.shields.io/badge/DOWNLOAD_INSTALLER_(LyricsMeter--Setup.exe)-2EA043?style=for-the-badge&logo=windows&logoColor=white" height="38" alt="Download LyricsMeter-Setup.exe">
   </a>
   &nbsp;
-  <a href="https://github.com/AryanSingh64/LyricsMeter/releases/latest/download/LyricsMeter-v0.4.9.zip">
-    <img src="https://img.shields.io/badge/PORTABLE_ZIP_(v0.4.9)-3B82F6?style=for-the-badge&logo=files&logoColor=white" height="38" alt="Download portable LyricsMeter-v0.4.9.zip">
+  <a href="https://github.com/AryanSingh64/LyricsMeter/releases/latest/download/LyricsMeter-v0.4.10.zip">
+    <img src="https://img.shields.io/badge/PORTABLE_ZIP_(v0.4.10)-3B82F6?style=for-the-badge&logo=files&logoColor=white" height="38" alt="Download portable LyricsMeter-v0.4.10.zip">
   </a>
 </p>
 
 - **Installer:** Download **LyricsMeter-Setup.exe**, run it, and pick your settings. Right-click the taskbar meter anytime to customize.
-- **Portable:** Download **LyricsMeter-v0.4.9.zip** from the [latest release](https://github.com/AryanSingh64/LyricsMeter/releases/latest), extract, and run `LyricsMeter.exe` on x64 Windows.
+- **Portable:** Download **LyricsMeter-v0.4.10.zip** from the [latest release](https://github.com/AryanSingh64/LyricsMeter/releases/latest), extract, and run `LyricsMeter.exe` on x64 Windows.
 
 Lyrics availability depends on the song and provider. Playback controls depend on what the playing app exposes to Windows.
 
