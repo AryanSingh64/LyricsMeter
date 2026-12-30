@@ -41,7 +41,7 @@ namespace LyricsMeter
         private const string RUN_KEY = @"Software\Microsoft\Windows\CurrentVersion\Run";
         private const string PREF_KEY = @"Software\LyricsMeter";
         private const string APP_NAME = "LyricsMeter";
-        private const string DISPLAY_NAME = APP_NAME + " v0.4.12";
+        private const string DISPLAY_NAME = APP_NAME + " v0.4.13";
         // The taskbar widget does not take focus, so menu deactivation alone can miss outside clicks.
         private delegate IntPtr MouseHook(int code, IntPtr message, IntPtr data);
         [DllImport("user32.dll", SetLastError = true)]
@@ -906,6 +906,7 @@ namespace LyricsMeter
             sb.AppendLine(string.Format("Settings:  Speed={0} Lyrics={1} Transport={2} AlwaysOnTop={3} ReduceAnim={4} Theme={5} DPI={6:0.00}",
                 _showSpeed, _showTaskbarText, _showTransport, _taskbar.AlwaysOnTop, _reduceAnimations, _themeIndex, _dpiScale));
             sb.AppendLine("Widget:    loc=" + _widgetLocation + " size=" + _widgetSize + " hasDisplay=" + HasDisplay);
+            sb.AppendLine("NativeGfx: " + (NativeGfx.IsAvailable ? "LyricsMeterGfx.dll (active)" : "managed fallback"));
             sb.AppendLine("Network:   " + _monitor.DescribeState());
             sb.AppendLine("Media:     " + (_nowPlaying == null ? "none" : ("app=" + (_nowPlaying.AppName ?? "?") + " hasSong=" + _nowPlaying.HasSong + " hasLyrics=" + (_lyrics != null))));
             return sb.ToString();
@@ -1383,8 +1384,7 @@ namespace LyricsMeter
 
         private static float EaseOutCubic(float value)
         {
-            float inverse = 1f - value;
-            return 1f - inverse * inverse * inverse;
+            return NativeGfx.EaseOutCubic(value);
         }
 
         private float MeasureLine(Graphics g, string line)

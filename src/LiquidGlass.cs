@@ -23,6 +23,9 @@ namespace LyricsMeter
         private static byte[] _dstScratch;
         private static Bitmap _softTmp;
         private static Bitmap _softOut;
+        private static IntPtr _blurTmpPtr;
+        private static IntPtr _blurDstPtr;
+        private static int _blurBufBytes;
 
         internal static void ReleaseScratchBuffers()
         {
@@ -32,6 +35,9 @@ namespace LyricsMeter
                 _dstScratch = null;
                 if (_softTmp != null) { _softTmp.Dispose(); _softTmp = null; }
                 if (_softOut != null) { _softOut.Dispose(); _softOut = null; }
+                if (_blurTmpPtr != IntPtr.Zero) { Marshal.FreeHGlobal(_blurTmpPtr); _blurTmpPtr = IntPtr.Zero; }
+                if (_blurDstPtr != IntPtr.Zero) { Marshal.FreeHGlobal(_blurDstPtr); _blurDstPtr = IntPtr.Zero; }
+                _blurBufBytes = 0;
             }
         }
 
@@ -286,6 +292,24 @@ namespace LyricsMeter
         /// clarity-preserving softening so background content visibly bends
         /// like a physical lens rather than turning into flat frosted grey.
         /// </summary>
+        /// <summary>
+        /// Renders a ready-to-blit Liquid Glass lens Bitmap strictly off the UI thread.
+        /// Keeps the UI thread completely free of blur/refraction math during hover & scrolling.
+        /// </summary>
+        internal static Bitmap BakeLiquidGlassLens(Bitmap screenBackdrop, Size targetSize,
+            RectangleF bounds, float radius, bool light, float scale)
+        {
+            if (targetSize.Width < 4 || targetSize.Height < 4) return null;
+            var baked = new Bitmap(targetSize.Width, targetSize.Height, PixelFormat.Format32bppPArgb);
+            using (var g = Graphics.FromImage(baked))
+            {
+                g.Clear(Color.Transparent);
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                DrawLiquidGlassLens(g, baked, screenBackdrop, bounds, radius, light, scale);
+            }
+            return baked;
+        }
+
         internal static void DrawLiquidGlassLens(Graphics g, Bitmap target, Bitmap screenBackdrop,
             RectangleF bounds, float radius, bool light, float scale)
         {
@@ -312,6 +336,39 @@ namespace LyricsMeter
 
             lock (LensScratchLock)
             {
+            // Fast native C path: zero managed byte[] copies, zero GDI+ soften bitmaps!
+            if (NativeGfx.IsAvailable && screenBackdrop != null && screenBackdrop.Width >= 2 && screenBackdrop.Height >= 2)
+            {
+                int sw = screenBackdrop.Width, sh = screenBackdrop.Height;
+                int needBytes = sw * sh * 4;
+                if (_blurBufBytes < needBytes)
+                {
+                    if (_blurTmpPtr != IntPtr.Zero) Marshal.FreeHGlobal(_blurTmpPtr);
+                    if (_blurDstPtr != IntPtr.Zero) Marshal.FreeHGlobal(_blurDstPtr);
+                    _blurTmpPtr = Marshal.AllocHGlobal(needBytes);
+                    _blurDstPtr = Marshal.AllocHGlobal(needBytes);
+                    _blurBufBytes = needBytes;
+                }
+                int blurRadius = Math.Max(1, Math.Min(4, (int)Math.Round(1.8f * s)));
+                BitmapData srcData = screenBackdrop.LockBits(new Rectangle(0, 0, sw, sh), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+                try
+                {
+                    NativeGfx.gfx_box_blur_bgra(srcData.Scan0, sw, sh, srcData.Stride, _blurTmpPtr, _blurDstPtr, sw * 4, blurRadius);
+                }
+                finally { screenBackdrop.UnlockBits(srcData); }
+
+                if (g != null) g.Flush(FlushIntention.Sync);
+                BitmapData ndst = target.LockBits(new Rectangle(0, 0, w, h), ImageLockMode.ReadWrite, PixelFormat.Format32bppPArgb);
+                try
+                {
+                    NativeGfx.gfx_render_liquid_glass_lens(
+                        ndst.Scan0, w, h, ndst.Stride,
+                        _blurDstPtr, sw, sh, sw * 4,
+                        bx, by, bw, bh, r, light ? 1 : 0, s);
+                }
+                finally { target.UnlockBits(ndst); }
+                return;
+            }
             if (screenBackdrop != null && screenBackdrop.Width >= 2 && screenBackdrop.Height >= 2)
             {
                 // Crystal-clear Liquid Glass: very light optical polish (no heavy frosted blur!)
@@ -1023,6 +1080,92 @@ namespace LyricsMeter
         /// a cursor-aligned rim highlight). Purely static when idle and zero
         /// allocation on the Large Object Heap.
         /// </summary>
+        internal static void DrawThemeFxNative(Graphics g, Bitmap target, RectangleF bounds, float radius,
+            PointF cursor, float hoverAmt,
+            PointF ripplePos, float rippleT, float rippleAmp,
+            float openBloom, float velX, float velY,
+            float scale, ThemePalette theme)
+        {
+            if (theme == null || (hoverAmt <= 0.008f && rippleAmp <= 0.008f && openBloom <= 0.008f)) return;
+            if (bounds.Width < 12f || bounds.Height < 12f) return;
+            if (NativeGfx.IsAvailable && target != null)
+            {
+                if (g != null) g.Flush(FlushIntention.Sync);
+                uint a1 = ((uint)theme.Down.R << 16) | ((uint)theme.Down.G << 8) | theme.Down.B;
+                uint a2 = ((uint)theme.Up.R << 16) | ((uint)theme.Up.G << 8) | theme.Up.B;
+                BitmapData data = target.LockBits(new Rectangle(0, 0, target.Width, target.Height),
+                    ImageLockMode.ReadWrite, PixelFormat.Format32bppPArgb);
+                try
+                {
+                    NativeGfx.gfx_blend_theme_fx(
+                        data.Scan0, target.Width, target.Height, data.Stride,
+                        bounds.X, bounds.Y, bounds.Width, bounds.Height,
+                        radius,
+                        cursor.X, cursor.Y, hoverAmt,
+                        ripplePos.X, ripplePos.Y, rippleT, rippleAmp,
+                        openBloom, velX, velY,
+                        scale, theme.Light ? 1 : 0, theme.Preset, a1, a2);
+                }
+                finally { target.UnlockBits(data); }
+                return;
+            }
+            if (hoverAmt > 0.008f && theme.Preset == 1)
+                DrawHoverGlint(g, bounds, radius, cursor, hoverAmt, scale, theme.Light);
+        }
+
+        internal static void DrawLiquidFxNative(Graphics g, Bitmap target, RectangleF bounds, float radius,
+            PointF cursor, float hoverAmt,
+            PointF ripplePos, float rippleT, float rippleAmp,
+            float openBloom, float velX, float velY,
+            float scale, bool light)
+        {
+            if (hoverAmt <= 0.008f && rippleAmp <= 0.008f && openBloom <= 0.008f) return;
+            if (bounds.Width < 12f || bounds.Height < 12f) return;
+            if (NativeGfx.IsAvailable && target != null)
+            {
+                if (g != null) g.Flush(FlushIntention.Sync);
+                BitmapData data = target.LockBits(new Rectangle(0, 0, target.Width, target.Height),
+                    ImageLockMode.ReadWrite, PixelFormat.Format32bppPArgb);
+                try
+                {
+                    NativeGfx.gfx_blend_liquid_fx(
+                        data.Scan0, target.Width, target.Height, data.Stride,
+                        bounds.X, bounds.Y, bounds.Width, bounds.Height,
+                        radius,
+                        cursor.X, cursor.Y, hoverAmt,
+                        ripplePos.X, ripplePos.Y, rippleT, rippleAmp,
+                        openBloom, velX, velY,
+                        scale, light ? 1 : 0);
+                }
+                finally { target.UnlockBits(data); }
+                return;
+            }
+            if (hoverAmt > 0.008f)
+                DrawHoverGlint(g, bounds, radius, cursor, hoverAmt, scale, light);
+        }
+
+        internal static void DrawHoverGlintNative(Graphics g, Bitmap target, RectangleF bounds, float radius,
+            PointF cursor, float strength, float scale, bool light)
+        {
+            if (strength <= 0.008f || bounds.Width < 12f || bounds.Height < 12f) return;
+            if (NativeGfx.IsAvailable && target != null)
+            {
+                if (g != null) g.Flush(FlushIntention.Sync);
+                BitmapData data = target.LockBits(new Rectangle(0, 0, target.Width, target.Height),
+                    ImageLockMode.ReadWrite, PixelFormat.Format32bppPArgb);
+                try
+                {
+                    NativeGfx.gfx_blend_hover_glint(
+                        data.Scan0, target.Width, target.Height, data.Stride,
+                        bounds.X, bounds.Y, bounds.Width, bounds.Height,
+                        radius, cursor.X, cursor.Y, strength, scale, light ? 1 : 0);
+                }
+                finally { target.UnlockBits(data); }
+                return;
+            }
+            DrawHoverGlint(g, bounds, radius, cursor, strength, scale, light);
+        }
+
         internal static void DrawHoverGlint(Graphics g, RectangleF bounds, float radius,
             PointF cursor, float strength, float scale, bool light)
         {
@@ -1388,14 +1531,21 @@ namespace LyricsMeter
                 ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
             try
             {
-                int[] pixels = new int[GrainSize * GrainSize];
-                Random random = new Random(9173 + maxAlpha);
-                for (int i = 0; i < pixels.Length; i++)
+                if (NativeGfx.IsAvailable)
                 {
-                    int alpha = random.Next(0, maxAlpha + 1);
-                    pixels[i] = (alpha << 24) | (color.R << 16) | (color.G << 8) | color.B;
+                    NativeGfx.gfx_create_noise(data.Scan0, GrainSize, GrainSize, data.Stride, maxAlpha, color.R, color.G, color.B);
                 }
-                Marshal.Copy(pixels, 0, data.Scan0, pixels.Length);
+                else
+                {
+                    int[] pixels = new int[GrainSize * GrainSize];
+                    Random random = new Random(9173 + maxAlpha);
+                    for (int i = 0; i < pixels.Length; i++)
+                    {
+                        int alpha = random.Next(0, maxAlpha + 1);
+                        pixels[i] = (alpha << 24) | (color.R << 16) | (color.G << 8) | color.B;
+                    }
+                    Marshal.Copy(pixels, 0, data.Scan0, pixels.Length);
+                }
             }
             finally
             {

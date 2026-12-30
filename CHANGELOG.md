@@ -1,3 +1,11 @@
+# LyricsMeter v0.4.13
+
+- **Happy New Year 2027!** Festive release celebrating the new year with a native C graphics & effects upgrade.
+- **Native C graphics engine (`LyricsMeterGfx.dll`):** Fast SSE2 blur, optical Liquid Glass refraction, spring/easing math, and unique cursor-reactive hover, click-ripple, and open-bloom animations across all 9 themes.
+- **Off-UI-thread lens baking & smoother dragging:** Bakes Liquid Glass off the UI thread, keeps dragging live with zero artificial capture delay, reuses the capture scratch buffer while open, and prevents overlapping `PrintWindow` calls between popups.
+- **Canonical lyrics matching:** Uses iTunes track/artist resolution for browser and YouTube videos and enforces strict artist verification to avoid hallucinated or mismatched lyrics.
+- **Lower capture RAM overhead:** Removed unused scratch buffers, switched wallpaper fallback to 24-bit RGB, auto-releases idle wallpaper cache after 5 s, and compacts/trims working set when popups close.
+
 # LyricsMeter v0.4
 
 - **Real-time Liquid Glass:** Keeps `WDA_EXCLUDEFROMCAPTURE` active while Liquid Glass is visible and refreshes the backdrop on the render timer (~30 fps / 28 ms throttle) instead of stalling on per-frame `DwmFlush()`, eliminating scroll lag and jitter. Slightly reduced blur radius (`11.5f * s` → `7.5f * s`).

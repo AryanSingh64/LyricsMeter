@@ -9,6 +9,10 @@ if (!$compiler) { throw "Install Inno Setup 6 to build the installer." }
 
 & "$PSScriptRoot\build.ps1" -Platform anycpu -OutputDirectory "$PSScriptRoot\bin\setup-payload"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$nativeDll = Join-Path $PSScriptRoot "bin\LyricsMeterGfx.dll"
+if (Test-Path -LiteralPath $nativeDll) {
+    Copy-Item -LiteralPath $nativeDll -Destination (Join-Path $PSScriptRoot "bin\setup-payload\LyricsMeterGfx.dll") -Force
+}
 # Windows resource updates can fail on mapped / non-system output volumes.
 # Complete the compiler's resource work on the local temp volume, then publish
 # only a successful installer to bin so a failed build never replaces it with a stub.

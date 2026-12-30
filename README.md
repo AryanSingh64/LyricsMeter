@@ -5,7 +5,7 @@
 
 <p align="center">
   <a href="https://github.com/AryanSingh64/LyricsMeter/releases/latest/download/LyricsMeter-Setup.exe">
-    <img src="https://img.shields.io/badge/DOWNLOAD_v0.4.12_FOR_WINDOWS-2EA043?style=for-the-badge&logo=windows&logoColor=white" height="44" alt="Download LyricsMeter v0.4.12 for Windows">
+    <img src="https://img.shields.io/badge/DOWNLOAD_v0.4.13_FOR_WINDOWS-2EA043?style=for-the-badge&logo=windows&logoColor=white" height="44" alt="Download LyricsMeter v0.4.13 for Windows">
   </a>
   &nbsp;&nbsp;
   <a href="https://github.com/AryanSingh64/LyricsMeter/stargazers">
@@ -62,11 +62,18 @@ Eight built-in presets under **Theme** plus a full **Theme → Customize...** ed
 
 ---
 
-## What's New in v0.4.12
+<p align="center">
+  <img src="resources/happy-new-year-2027.svg" width="960" alt="Happy New Year 2027 - LyricsMeter v0.4.13">
+</p>
 
-- **Sticky media source (no more losing focus on pause)** — Pausing your song now keeps that app's song, cover art, and lyrics locked on screen instead of jumping to another app or Discord noise. It only switches when you change the track, start playing somewhere else, or close that player window.
-- **Fixes widget hiding behind the Windows 11 taskbar (from v0.4.11)** — Keeps **Always on top** widgets properly above `Shell_TrayWnd` using real Win32 Z-order checks.
-- **Minimal "Send logs" button & reliability (from v0.4.10)** — Privacy-safe diagnostic report pill in **Settings** and the tray menu, plus faster speed meter adapter recovery.
+## What's New in v0.4.13
+
+- **Happy New Year 2027!** Wishing everyone great music, smooth code, and zero alt-tabs this year.
+- **Native C graphics & effects engine (`LyricsMeterGfx.dll`)** — Hardware-independent SSE2 C rendering for optical Liquid Glass refraction, fast blur, easing/spring transitions, and smooth hover/ripple effects across all 9 themes.
+- **Off-UI-thread Liquid Glass baking & smoother dragging** — Moves lens rendering off the UI thread, pauses extra hover ripples while dragging, reuses the capture buffer while open, and prevents overlapping `PrintWindow` calls across popups.
+- **Smarter lyrics matching** — Resolves canonical song title + artist before searching lyrics to eliminate YouTube hallucinations and wrong-artist mismatches.
+- **Lower memory overhead** — Removed unused scratch buffers, switched wallpaper fallback to 24-bit RGB, auto-releases idle wallpaper caches, and trims Gen2/working set when popups close.
+- Includes everything from **v0.4.12** (sticky media source on pause), **v0.4.11** (Windows 11 Z-order fix), and **v0.4.10** (Send logs button & diagnostics).
 
 See [CHANGELOG.md](CHANGELOG.md) for full release history.
 
@@ -79,13 +86,13 @@ See [CHANGELOG.md](CHANGELOG.md) for full release history.
     <img src="https://img.shields.io/badge/DOWNLOAD_INSTALLER_(LyricsMeter--Setup.exe)-2EA043?style=for-the-badge&logo=windows&logoColor=white" height="38" alt="Download LyricsMeter-Setup.exe">
   </a>
   &nbsp;
-  <a href="https://github.com/AryanSingh64/LyricsMeter/releases/latest/download/LyricsMeter-v0.4.12.zip">
-    <img src="https://img.shields.io/badge/PORTABLE_ZIP_(v0.4.12)-3B82F6?style=for-the-badge&logo=files&logoColor=white" height="38" alt="Download portable LyricsMeter-v0.4.12.zip">
+  <a href="https://github.com/AryanSingh64/LyricsMeter/releases/latest/download/LyricsMeter-v0.4.13.zip">
+    <img src="https://img.shields.io/badge/PORTABLE_ZIP_(v0.4.13)-3B82F6?style=for-the-badge&logo=files&logoColor=white" height="38" alt="Download portable LyricsMeter-v0.4.13.zip">
   </a>
 </p>
 
 - **Installer:** Download **LyricsMeter-Setup.exe**, run it, and pick your settings. Right-click the taskbar meter anytime to customize.
-- **Portable:** Download **LyricsMeter-v0.4.12.zip** from the [latest release](https://github.com/AryanSingh64/LyricsMeter/releases/latest), extract, and run `LyricsMeter.exe` on x64 Windows.
+- **Portable:** Download **LyricsMeter-v0.4.13.zip** from the [latest release](https://github.com/AryanSingh64/LyricsMeter/releases/latest), extract, and run `LyricsMeter.exe` on x64 Windows.
 
 Lyrics availability depends on the song and provider. Playback controls depend on what the playing app exposes to Windows.
 

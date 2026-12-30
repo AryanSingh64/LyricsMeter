@@ -85,6 +85,7 @@
     <Compile Include="TaskbarController.cs" />
     <Compile Include="DarkMenuRenderer.cs" />
     <Compile Include="AppLog.cs" />
+    <Compile Include="NativeGfx.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <ItemGroup>

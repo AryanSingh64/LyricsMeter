@@ -1,9 +1,9 @@
 [Setup]
 AppId=LyricsMeter
 AppName=LyricsMeter
-AppVersion=0.4.12
-AppVerName=LyricsMeter v0.4.12
-VersionInfoVersion=0.4.12.0
+AppVersion=0.4.13
+AppVerName=LyricsMeter v0.4.13
+VersionInfoVersion=0.4.13.0
 PrivilegesRequired=lowest
 DefaultDirName={localappdata}\Programs\LyricsMeter
 DisableDirPage=no
@@ -24,6 +24,7 @@ WizardSmallImageFile=setup-icon.bmp
 
 [Files]
 Source: "..\bin\setup-payload\LyricsMeter.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\bin\setup-payload\LyricsMeterGfx.dll"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"
 
 [Tasks]

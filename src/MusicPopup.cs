@@ -342,7 +342,7 @@ namespace LyricsMeter
             VisibleChanged += (s, e) => {
                 _timer.Enabled = Visible && !_preview;
                 UpdateAnimation();
-                if (Visible) return;
+                if (Visible) { _glassOpenBloom = !_reduceAnimations ? 1f : 0f; return; }
                 EndDrag();
                 ++_artVersion;
                 _artKey = null;
@@ -351,10 +351,15 @@ namespace LyricsMeter
                 _loadingArt = false;
                 _media = null;
                 DropCardSurface();
+                if (_cardSurface != null) { _cardSurface.Dispose(); _cardSurface = null; }
                 DropGlassBackdrop();
                 _glassHoverAmt = 0f;
                 _glassHoverActive = false;
-                PopupSurface.TrimGlassCacheIfIdle(_reduceAnimations);
+                _glassRippleAmp = 0f;
+                _glassRippleT = 1f;
+                _glassOpenBloom = 0f;
+                _wasGlassHovered = false;
+                PopupSurface.TrimGlassCacheIfIdle(true);
                 _glassExcluded = false;
                 if (IsHandleCreated) PopupSurface.SetCaptureExclusion(this, false);
                 RadioGlyphCard.ReleaseCache();
@@ -396,6 +401,13 @@ namespace LyricsMeter
             };
             MouseClick += (s, e) => {
                 if (e.Button != MouseButtons.Left) return;
+                if (!_reduceAnimations && !SystemInformation.HighContrast)
+                {
+                    _glassRipplePos = new PointF(e.X, e.Y);
+                    _glassRippleT = 0f;
+                    _glassRippleAmp = 1f;
+                    UpdateAnimation();
+                }
                 if (IsVinylCard(_theme) && _vinylModeRect.Contains(e.Location))
                 {
                     _vinylDark = !_vinylDark;
@@ -446,9 +458,11 @@ namespace LyricsMeter
                     g.DrawImageUnscaled(_cardSurface,0,0);
                     g.CompositingMode=CompositingMode.SourceOver;
                     g.SmoothingMode=SmoothingMode.AntiAlias;g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
-                    if(IsLiquidGlassCard(_theme)&&!_reduceAnimations&&!SystemInformation.HighContrast&&_glassHoverAmt>0.008f)
+                    if(!_dragging&&!_reduceAnimations&&!SystemInformation.HighContrast&&(_glassHoverAmt>0.008f||_glassRippleAmp>0.008f||_glassOpenBloom>0.008f))
                     {
-                        LiquidGlass.DrawHoverGlint(g,new RectangleF(.5f,.5f,Width-1,Height-1),_theme.Radius*_scale,_glassHoverPos,_glassHoverAmt,_scale,_theme.Light);
+                        float fxR = IsNordicCard(_theme) ? NordicRadius * _scale : IsVinylCard(_theme) ? 16f * _scale : _theme.Radius * _scale;
+                        LiquidGlass.DrawThemeFxNative(g,_frameBuffer,new RectangleF(.5f,.5f,Width-1,Height-1),fxR,
+                            _glassHoverPos,_glassHoverAmt,_glassRipplePos,_glassRippleT,_glassRippleAmp,_glassOpenBloom,_glassVel.X,_glassVel.Y,_scale,_theme);
                     }
                     if(IsVinylCard(_theme))
                     {
@@ -631,6 +645,11 @@ namespace LyricsMeter
             var data=bitmap.LockBits(new Rectangle(Point.Empty,bitmap.Size),ImageLockMode.ReadWrite,PixelFormat.Format32bppPArgb);
             try
             {
+                if (NativeGfx.IsAvailable)
+                {
+                    NativeGfx.gfx_fade_artwork_rows(data.Scan0, bitmap.Width, bitmap.Height, data.Stride, fadeRows);
+                    return;
+                }
                 int rowLen = bitmap.Width * 4;
                 byte[] rowBuf = new byte[rowLen];
                 for (int y = first; y < bitmap.Height; y++)
@@ -656,9 +675,12 @@ namespace LyricsMeter
         private void EnsureSurface()
         {
             if(_buildingSurface||ClientSize.Width<1||ClientSize.Height<1)return;
-            if(_cardSurface!=null&&_cardSurface.Size==ClientSize)return;
+            if(_cardSurface!=null&&_cardSurface.Size==ClientSize&&!_surfaceDirty)return;
             _buildingSurface=true;
-            var next=new Bitmap(ClientSize.Width,ClientSize.Height,PixelFormat.Format32bppPArgb);
+            _surfaceDirty=false;
+            var next = (_cardSurface != null && _cardSurface.Size == ClientSize)
+                ? _cardSurface
+                : new Bitmap(ClientSize.Width,ClientSize.Height,PixelFormat.Format32bppPArgb);
             try
             {
             using(var g=Graphics.FromImage(next))
@@ -689,7 +711,16 @@ namespace LyricsMeter
                     else
                     {
                         if(_glassBackdrop==null||_glassBackdrop.Size!=ClientSize)RefreshGlassBackdrop(true);
-                        LiquidGlass.DrawLiquidGlassLens(g,next,_glassBackdrop,frameRect,glassR,_theme.Light,_scale);
+                        if(_glassLensReady&&_glassBackdrop!=null&&_glassBackdrop.Size==ClientSize)
+                        {
+                            g.CompositingMode=CompositingMode.SourceCopy;
+                            g.DrawImageUnscaled(_glassBackdrop,0,0);
+                            g.CompositingMode=CompositingMode.SourceOver;
+                        }
+                        else
+                        {
+                            LiquidGlass.DrawLiquidGlassLens(g,next,_glassBackdrop,frameRect,glassR,_theme.Light,_scale);
+                        }
                     }
                     using(var cardClip=LiquidGlass.RoundedRect(frameRect,glassR))g.SetClip(cardClip);
                 }
@@ -797,9 +828,9 @@ namespace LyricsMeter
                 }
             }
                 var previous=_cardSurface;_cardSurface=next;next=null;
-                if(previous!=null)previous.Dispose();
+                if(previous!=null&&!ReferenceEquals(previous,_cardSurface))previous.Dispose();
             }
-            finally{_buildingSurface=false;if(next!=null)next.Dispose();}
+            finally{_buildingSurface=false;if(next!=null&&!ReferenceEquals(next,_cardSurface))next.Dispose();}
         }
         private GraphicsPath ArtShape(RectangleF r)
         {
@@ -1177,19 +1208,32 @@ namespace LyricsMeter
 
         private void DropCardSurface()
         {
-            if (_cardSurface != null) { _cardSurface.Dispose(); _cardSurface = null; }
+            _surfaceDirty = true;
         }
         private void DropGlassBackdrop()
         {
             if (_glassBackdrop != null) { _glassBackdrop.Dispose(); _glassBackdrop = null; }
+            _glassLensReady = false;
             _glassBackdropLoc = new Point(int.MinValue, int.MinValue);
             _glassBackdropMs = -100000;
         }
         private bool _externalPreviewBackdrop;
+        private bool _glassLensReady;
         private bool _glassExcluded;
         private float _glassHoverAmt;
         private PointF _glassHoverPos;
         private bool _glassHoverActive;
+        private PointF _glassVel;
+        private PointF _glassRipplePos;
+        private float _glassRippleT = 1f;
+        private float _glassRippleAmp;
+        private float _glassOpenBloom;
+        private bool _wasGlassHovered;
+        private PointF _lastRenderedFxPos;
+        private float _lastRenderedFxAmt = -1f;
+        private float _lastRenderedRipT = -1f;
+        private float _lastRenderedBloom = -1f;
+        private bool _surfaceDirty;
 
         private void SyncGlassCaptureAffinity()
         {
@@ -1204,6 +1248,7 @@ namespace LyricsMeter
         {
             var prev = _glassBackdrop;
             _glassBackdrop = backdrop == null ? null : new Bitmap(backdrop);
+            _glassLensReady = false;
             _externalPreviewBackdrop = backdrop != null;
             _glassBackdropLoc = Location;
             _glassBackdropMs = _clock.ElapsedMilliseconds;
@@ -1222,12 +1267,24 @@ namespace LyricsMeter
             SyncGlassCaptureAffinity();
             long now = _clock.ElapsedMilliseconds;
             bool moved = Location != _glassBackdropLoc || _glassBackdrop == null || _glassBackdrop.Size != ClientSize;
-            if (!force && !moved && now - _glassBackdropMs < 65) return;
-            if (force && _glassBackdrop == null)
+            long minInterval = moved ? PopupSurface.MovingCaptureIntervalMs : PopupSurface.StationaryCaptureIntervalMs;
+            if (!force && !moved && (_glassBackdrop != null && now - _glassBackdropMs < minInterval)) return;
+            Size targetSize = ClientSize;
+            float glassR = _theme.Radius * _scale;
+            bool light = _theme.Light;
+            float scale = _scale;
+            RectangleF frameRect = new RectangleF(.5f, .5f, targetSize.Width - 1, targetSize.Height - 1);
+            if (force && _glassBackdrop == null && !_dragging)
             {
-                // Immediate synchronous first frame so the card opens with real bent background right away
-                var first = PopupSurface.CaptureBehindTargeted(Handle, Bounds);
-                if (first != null) { _glassBackdrop = first; _glassBackdropLoc = Location; _glassBackdropMs = now; }
+                // Immediate synchronous first frame baked once so the card opens with real bent background right away
+                using (var raw = PopupSurface.CaptureBehindTargeted(Handle, Bounds))
+                {
+                    if (raw != null)
+                    {
+                        var baked = LiquidGlass.BakeLiquidGlassLens(raw, targetSize, frameRect, glassR, light, scale);
+                        if (baked != null) { _glassBackdrop = baked; _glassLensReady = true; _glassBackdropLoc = Location; _glassBackdropMs = now; }
+                    }
+                }
                 return;
             }
             if (_capturingBackdrop) return;
@@ -1238,8 +1295,15 @@ namespace LyricsMeter
             long stamp = now;
             System.Threading.Tasks.Task.Run(() =>
             {
-                Bitmap bmp = null;
-                try { bmp = PopupSurface.CaptureBehindTargeted(h, rect); }
+                Bitmap baked = null;
+                try
+                {
+                    using (var raw = PopupSurface.CaptureBehindTargeted(h, rect))
+                    {
+                        if (raw != null)
+                            baked = LiquidGlass.BakeLiquidGlassLens(raw, targetSize, frameRect, glassR, light, scale);
+                    }
+                }
                 catch (Exception) { }
                 try
                 {
@@ -1248,9 +1312,10 @@ namespace LyricsMeter
                         BeginInvoke((Action)(() =>
                         {
                             _capturingBackdrop = false;
-                            if (IsDisposed || !Visible || _externalPreviewBackdrop || bmp == null) { if (bmp != null) bmp.Dispose(); return; }
+                            if (IsDisposed || !Visible || _externalPreviewBackdrop || baked == null) { if (baked != null) baked.Dispose(); return; }
                             var prev = _glassBackdrop;
-                            _glassBackdrop = bmp;
+                            _glassBackdrop = baked;
+                            _glassLensReady = true;
                             _glassBackdropLoc = loc;
                             _glassBackdropMs = stamp;
                             if (prev != null) prev.Dispose();
@@ -1261,10 +1326,10 @@ namespace LyricsMeter
                     else
                     {
                         _capturingBackdrop = false;
-                        if (bmp != null) bmp.Dispose();
+                        if (baked != null) baked.Dispose();
                     }
                 }
-                catch (Exception) { _capturingBackdrop = false; if (bmp != null) bmp.Dispose(); }
+                catch (Exception) { _capturingBackdrop = false; if (baked != null) baked.Dispose(); }
             });
         }
 
@@ -2426,6 +2491,12 @@ namespace LyricsMeter
             control.MouseUp += (s, e) => EndDrag();
         }
 
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            base.OnMouseCaptureChanged(e);
+            if (_dragging && !Capture) EndDrag();
+        }
+
         private void BeginDrag()
         {
             _dragging = true;
@@ -2443,13 +2514,9 @@ namespace LyricsMeter
             int y = _dragOrigin.Y + pointer.Y - _dragPointer.Y;
             x = Math.Max(screen.Left - Width + 60, Math.Min(screen.Right - 60, x));
             y = Math.Max(screen.Top, Math.Min(screen.Bottom - 60, y));
-            if(_dragging)
-            {
-                Location = new Point(x, y);
-                if(IsLiquidGlassCard(_theme)) { RefreshGlassBackdrop(true); Invalidate(); }
-                return;
-            }
+            if (x == Left && y == Top) return;
             Location = new Point(x, y);
+            if (IsLiquidGlassCard(_theme)) RefreshGlassBackdrop(false);
         }
 
         private void EndDrag()
@@ -2457,6 +2524,7 @@ namespace LyricsMeter
             if (!_dragging) return;
             _dragging = false;
             Capture = false;
+            if (Visible && IsLiquidGlassCard(_theme)) RefreshGlassBackdrop(false);
         }
 
         internal bool IsLyricLabel(IntPtr target)
@@ -2550,6 +2618,7 @@ namespace LyricsMeter
                 if (_artwork != null) { _artwork.Dispose(); _artwork = null; }
                 _artDigest = null;
                 DropCardSurface();
+                if (_cardSurface != null) { _cardSurface.Dispose(); _cardSurface = null; }
                 DropGlassBackdrop();
                 Invalidate(true);
                 LayoutPlayer();
@@ -2703,6 +2772,11 @@ namespace LyricsMeter
             {
                 return ProgressMoving() && _length > 0;
             }
+            if (!_dragging && !_reduceAnimations && !_preview && !SystemInformation.HighContrast)
+            {
+                if (_glassHoverActive || _glassHoverAmt > 0.008f || _glassRippleAmp > 0.008f || _glassOpenBloom > 0.008f)
+                    return true;
+            }
             if (IsLiquidGlassCard(_theme) && !_externalPreviewBackdrop && !_preview && !SystemInformation.HighContrast)
                 return true;
             if (IsVinylCard(_theme))
@@ -2721,7 +2795,7 @@ namespace LyricsMeter
                 (IsVinylCard(_theme) && (_playing || _vinylHovered || _vinylExpand > 0.002f)) ||
                 (IsCyberDiscCard(_theme) && _playing) ||
                 (IsRadioGlyphCard(_theme) && (_radioHovered || _radioHoverAmt > 0.005f)) ||
-                (IsLiquidGlassCard(_theme) && (_glassHoverActive || _glassHoverAmt > 0.008f)) ||
+                (_glassHoverActive || _glassHoverAmt > 0.008f || _glassRippleAmp > 0.008f || _glassOpenBloom > 0.008f) ||
                 LyricMoving() || NordicLyricMoving());
             int desiredMs = highFreq ? 15 : (IsLiquidGlassCard(_theme) && !_playing && !ProgressMoving() && !LyricMoving() ? 66 : 33);
             if (_renderTimer.Interval != desiredMs) _renderTimer.Interval = desiredMs;
@@ -2753,12 +2827,9 @@ namespace LyricsMeter
                 }
                 float target = TargetProgress();
                 if (_progressFraction < 0) _progressFraction = target;
-                float diff = target - _progressFraction;
-                if (Math.Abs(diff) > 0.00005f)
+                if (Math.Abs(target - _progressFraction) > 0.00005f)
                 {
-                    float k = (float)(1.0 - Math.Exp(-dt / 85.0));
-                    _progressFraction += diff * k;
-                    if (Math.Abs(target - _progressFraction) < 0.0003f) _progressFraction = target;
+                    _progressFraction = NativeGfx.SpringStep(_progressFraction, target, (float)dt, 85f, 0.0003f);
                     _progress.Invalidate();
                 }
                 else if (_progressFraction != target) { _progressFraction = target; _progress.Invalidate(); }
@@ -2781,8 +2852,7 @@ namespace LyricsMeter
                 else if (Math.Abs(targetExp - _vinylExpand) > 0.002f)
                 {
                     float speed = _vinylHovered ? 9.5f : 8.0f;
-                    _vinylExpand += (targetExp - _vinylExpand) * (float)(1.0 - Math.Exp(-dt / (1000.0 / speed)));
-                    if (Math.Abs(targetExp - _vinylExpand) < 0.005f) _vinylExpand = targetExp;
+                    _vinylExpand = NativeGfx.SpringStep(_vinylExpand, targetExp, (float)dt, 1000f / speed, 0.005f);
                     ApplyVinylLayout(_vinylExpand);
                 }
             }
@@ -2801,41 +2871,75 @@ namespace LyricsMeter
                 }
                 else if (Math.Abs(target - _radioHoverAmt) > 0.004f)
                 {
-                    _radioHoverAmt += (target - _radioHoverAmt) * (float)(1.0 - Math.Exp(-dt / 120.0));
-                    if (Math.Abs(target - _radioHoverAmt) < 0.01f) _radioHoverAmt = target;
+                    _radioHoverAmt = NativeGfx.SpringStep(_radioHoverAmt, target, (float)dt, 120f, 0.01f);
                 }
             }
-            else if (IsLiquidGlassCard(_theme) && !_reduceAnimations && !_externalPreviewBackdrop && !_preview && !SystemInformation.HighContrast)
+            bool fxChanged = false;
+            if (!_dragging && !_reduceAnimations && !_preview && !SystemInformation.HighContrast)
             {
-                // Cursor-reactive optical hover glint (zero auto-drift left-right band).
+                // Theme-matched cursor-reactive hover bloom, velocity sheen, corner prism, and ripples across ALL popups.
                 Point cp = PointToClient(System.Windows.Forms.Cursor.Position);
                 bool inside = Visible && ClientRectangle.Contains(cp);
+                if (inside && !_wasGlassHovered)
+                {
+                    _glassRipplePos = new PointF(cp.X, cp.Y);
+                    _glassRippleT = 0f;
+                    _glassRippleAmp = 0.72f;
+                }
+                _wasGlassHovered = inside;
                 _glassHoverActive = inside;
                 float targetAmt = inside ? 1f : 0f;
                 if (inside)
                 {
-                    if (_glassHoverAmt < 0.02f) _glassHoverPos = new PointF(cp.X, cp.Y);
+                    if (_glassHoverAmt < 0.02f) { _glassHoverPos = new PointF(cp.X, cp.Y); _glassVel = PointF.Empty; }
                     else
                     {
-                        float pk = (float)(1.0 - Math.Exp(-dt / 55.0));
-                        _glassHoverPos = new PointF(
-                            _glassHoverPos.X + (cp.X - _glassHoverPos.X) * pk,
-                            _glassHoverPos.Y + (cp.Y - _glassHoverPos.Y) * pk);
+                        float nx = NativeGfx.SpringStep(_glassHoverPos.X, cp.X, (float)dt, 45f, 0.1f);
+                        float ny = NativeGfx.SpringStep(_glassHoverPos.Y, cp.Y, (float)dt, 45f, 0.1f);
+                        _glassVel = new PointF((nx - _glassHoverPos.X) * 0.08f, (ny - _glassHoverPos.Y) * 0.08f);
+                        _glassHoverPos = new PointF(nx, ny);
                     }
                 }
-                float ak = (float)(1.0 - Math.Exp(-dt / (inside ? 95.0 : 210.0)));
-                _glassHoverAmt += (targetAmt - _glassHoverAmt) * ak;
-                if (Math.Abs(targetAmt - _glassHoverAmt) < 0.006f) _glassHoverAmt = targetAmt;
-                int desiredMs = (_glassHoverActive || _glassHoverAmt > 0.008f) ? 16 : (!_playing && !ProgressMoving() && !LyricMoving() ? 66 : 33);
+                else
+                {
+                    _glassVel = new PointF(_glassVel.X * 0.85f, _glassVel.Y * 0.85f);
+                }
+                _glassHoverAmt = NativeGfx.SpringStep(_glassHoverAmt, targetAmt, (float)dt, inside ? 85f : 220f, 0.006f);
+                if (_glassRippleAmp > 0.008f)
+                {
+                    _glassRippleT += (float)(dt / 520.0);
+                    if (_glassRippleT >= 1f) { _glassRippleT = 1f; _glassRippleAmp = 0f; }
+                }
+                if (_glassOpenBloom > 0.008f)
+                    _glassOpenBloom = NativeGfx.SpringStep(_glassOpenBloom, 0f, (float)dt, 180f, 0.008f);
+                if (IsLiquidGlassCard(_theme) && !_externalPreviewBackdrop && !_dragging)
+                    RefreshGlassBackdrop(false);
+
+                // Only run 60 fps while cursor/hover/ripple/bloom is ACTUALLY moving — saves ~30% CPU when sitting still!
+                fxChanged = Math.Abs(_glassHoverPos.X - _lastRenderedFxPos.X) > 0.6f
+                    || Math.Abs(_glassHoverPos.Y - _lastRenderedFxPos.Y) > 0.6f
+                    || Math.Abs(_glassHoverAmt - _lastRenderedFxAmt) > 0.006f
+                    || Math.Abs(_glassRippleT - _lastRenderedRipT) > 0.005f
+                    || Math.Abs(_glassOpenBloom - _lastRenderedBloom) > 0.006f;
+                bool activeFxMotion = fxChanged || _glassRippleAmp > 0.008f || _glassOpenBloom > 0.008f;
+                int desiredMs = activeFxMotion ? 16 : (IsLiquidGlassCard(_theme) && !_playing && !ProgressMoving() && !LyricMoving() ? 100 : 33);
                 if (_renderTimer.Interval != desiredMs) _renderTimer.Interval = desiredMs;
-                // Non-blocking targeted PrintWindow capture: real Snell's-law refraction,
-                // zero WDA_EXCLUDEFROMCAPTURE, zero blinking in OBS/Discord, 100% screenshotable!
-                RefreshGlassBackdrop(false);
+                if (fxChanged)
+                {
+                    _lastRenderedFxPos = _glassHoverPos;
+                    _lastRenderedFxAmt = _glassHoverAmt;
+                    _lastRenderedRipT = _glassRippleT;
+                    _lastRenderedBloom = _glassOpenBloom;
+                }
             }
             UpdateLyricLine();
             if (_lyricPrevText.Length > 0 && now - _lyricAnimStartMs >= LyricAnimMs) _lyricPrevText = "";
             if (_nordicTransition && now - _nordicAnimStartMs >= NordicAnimMs) _nordicTransition = false;
-            Invalidate();
+            bool otherAnim = _playing || ProgressMoving() || LyricMoving() || NordicLyricMoving()
+                || (IsVinylCard(_theme) && (_vinylHovered || _vinylExpand > 0.002f))
+                || (IsRadioGlyphCard(_theme) && (_radioHovered || _radioHoverAmt > 0.005f))
+                || _surfaceDirty;
+            if (fxChanged || otherAnim) Invalidate();
             if (!MotionActive()) _renderTimer.Stop();
         }
 
@@ -3284,6 +3388,7 @@ namespace LyricsMeter
             if (disposing && !IsDisposed)
             {
                 DropCardSurface();
+                if (_cardSurface != null) { _cardSurface.Dispose(); _cardSurface = null; }
                 DropGlassBackdrop();
                 ResetNordicLyricFonts();
                 if (_frameBuffer != null) { _frameBuffer.Dispose(); _frameBuffer = null; }

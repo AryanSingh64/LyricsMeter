@@ -54,10 +54,23 @@ $srcFiles = @(
     (Join-Path $PSScriptRoot "src\TaskbarController.cs"),
     (Join-Path $PSScriptRoot "src\DarkMenuRenderer.cs"),
     (Join-Path $PSScriptRoot "src\AppLog.cs"),
+    (Join-Path $PSScriptRoot "src\NativeGfx.cs"),
     (Join-Path $PSScriptRoot "src\Properties\AssemblyInfo.cs")
 )
 
 Write-Host "Compiling LyricsMeter..." -ForegroundColor Cyan
+$nativeSrc = Join-Path $PSScriptRoot "native\LyricsMeterGfx.c"
+$nativeDll = Join-Path $binDir "LyricsMeterGfx.dll"
+$clang = Get-Command clang -ErrorAction SilentlyContinue
+if ($Platform -eq "x64" -and (Test-Path $nativeSrc) -and $clang) {
+    Write-Host "Compiling native graphics engine (LyricsMeterGfx.dll)..." -ForegroundColor Cyan
+    & $clang.Source -shared -O3 -msse2 -Wall -Wextra -o $nativeDll $nativeSrc -lm
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "Native graphics DLL build failed ($LASTEXITCODE); continuing with managed C# fallback."
+    } else {
+        Write-Host "[SUCCESS] Compiled native DLL to $nativeDll ($((Get-Item $nativeDll).Length) bytes)" -ForegroundColor Green
+    }
+}
 & $csc $mediaReferences /target:winexe /optimize+ "/platform:$Platform" "/win32icon:$iconPath" "/resource:$iconPath,LyricsMeter.app.ico" "/resource:$PSScriptRoot\resources\logo-48.png,LyricsMeter.logo-48.png" "/resource:$PSScriptRoot\resources\banner-appearance.png,LyricsMeter.banner-appearance.png" "/resource:$PSScriptRoot\resources\banner-source.png,LyricsMeter.banner-source.png" "/resource:$PSScriptRoot\resources\banner-settings.png,LyricsMeter.banner-settings.png" "/resource:$PSScriptRoot\resources\soft-knit.png,LyricsMeter.soft-knit.png" "/resource:$PSScriptRoot\resources\settings-bg.jpg,LyricsMeter.settings-bg.jpg" "/resource:$PSScriptRoot\resources\Poppins-SemiBold.ttf,LyricsMeter.Poppins-SemiBold.ttf" "/resource:$PSScriptRoot\resources\Poppins-Bold.ttf,LyricsMeter.Poppins-Bold.ttf" "/out:$outExe" $srcFiles
 
 if ($LASTEXITCODE -eq 0) {

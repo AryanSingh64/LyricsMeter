@@ -76,6 +76,25 @@ namespace LyricsMeter
         private static string _wallpaperPath = "";
         private static Bitmap _wallpaperBmp;
         private static Bitmap _captureScratch;
+        private static long _lastWallpaperUseMs;
+        private static int _capturingGlobal;
+        private static long _lastCaptureMs;
+        private static long _lastSlowLogMs;
+        private static readonly System.Diagnostics.Stopwatch CaptureClock = System.Diagnostics.Stopwatch.StartNew();
+
+        internal static long StationaryCaptureIntervalMs
+        {
+            get
+            {
+                long d = System.Threading.Interlocked.Read(ref _lastCaptureMs);
+                return Math.Max(120L, Math.Min(350L, d * 3L));
+            }
+        }
+
+        internal static long MovingCaptureIntervalMs
+        {
+            get { return 0L; }
+        }
 
         internal static void ReleaseCaptureCache()
         {
@@ -89,6 +108,21 @@ namespace LyricsMeter
             }
             if (_knit != null) { _knit.Dispose(); _knit = null; _knitLoaded = false; }
             LiquidGlass.ReleaseScratchBuffers();
+        }
+
+        private static void TrimWallpaperIfIdle()
+        {
+            long now = CaptureClock.ElapsedMilliseconds;
+            if (now - System.Threading.Interlocked.Read(ref _lastWallpaperUseMs) < 5000L) return;
+            lock (WallpaperLock)
+            {
+                if (_wallpaperBmp != null && CaptureClock.ElapsedMilliseconds - _lastWallpaperUseMs >= 5000L)
+                {
+                    _wallpaperBmp.Dispose();
+                    _wallpaperBmp = null;
+                    _wallpaperPath = "";
+                }
+            }
         }
 
         internal static void TrimWorkingSet(bool compactHeap)
@@ -163,7 +197,7 @@ namespace LyricsMeter
                         using (var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                         using (var raw = Image.FromStream(fs, false, false))
                         {
-                            var scaled = new Bitmap(scr.Width, scr.Height, PixelFormat.Format32bppArgb);
+                            var scaled = new Bitmap(scr.Width, scr.Height, PixelFormat.Format24bppRgb);
                             using (var g = Graphics.FromImage(scaled))
                             {
                                 g.InterpolationMode = InterpolationMode.HighQualityBilinear;
@@ -176,6 +210,7 @@ namespace LyricsMeter
                             _wallpaperPath = path;
                         }
                     }
+                    _lastWallpaperUseMs = CaptureClock.ElapsedMilliseconds;
                     var crop = new Bitmap(target.Width, target.Height, PixelFormat.Format32bppArgb);
                     using (var g = Graphics.FromImage(crop))
                     {
@@ -206,6 +241,11 @@ namespace LyricsMeter
             BitmapData data = bmp.LockBits(clamped, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
             try
             {
+                if (NativeGfx.IsAvailable)
+                {
+                    NativeGfx.gfx_measure_region(data.Scan0, clamped.Width, clamped.Height, data.Stride, out nonBlackRatio, out opaqueRatio);
+                    return;
+                }
                 int w = clamped.Width, h = clamped.Height, stride = data.Stride;
                 IntPtr scan0 = data.Scan0;
                 int stepX = Math.Max(1, w / 20);
@@ -241,6 +281,11 @@ namespace LyricsMeter
             BitmapData data = bmp.LockBits(new Rectangle(0, 0, bmp.Width, bmp.Height), ImageLockMode.ReadWrite, PixelFormat.Format32bppArgb);
             try
             {
+                if (NativeGfx.IsAvailable)
+                {
+                    NativeGfx.gfx_force_opaque_alpha(data.Scan0, bmp.Width, bmp.Height, data.Stride);
+                    return;
+                }
                 int stride = data.Stride, h = bmp.Height, w = bmp.Width;
                 IntPtr scan0 = data.Scan0;
                 byte[] rowBuf = new byte[w * 4];
@@ -272,7 +317,13 @@ namespace LyricsMeter
         {
             if (target.Width < 2 || target.Height < 2) return null;
             if (selfHandle != IntPtr.Zero && !IsWindowVisible(selfHandle)) return null;
+            // Single-flight guard so MusicPopup and FlyoutForm never stack overlapping PrintWindow calls.
+            if (System.Threading.Interlocked.CompareExchange(ref _capturingGlobal, 1, 0) != 0) return null;
             var layers = new System.Collections.Generic.List<Tuple<Bitmap, Rectangle>>();
+            long printMsTotal = 0;
+            string slowestClass = "";
+            long slowestMs = 0;
+            bool usedWallpaper = false;
             try
             {
                 IntPtr cur = selfHandle != IntPtr.Zero ? GetWindow(selfHandle, 2 /* GW_HWNDNEXT */) : IntPtr.Zero;
@@ -327,6 +378,7 @@ namespace LyricsMeter
                                                             _captureScratch = new Bitmap(nw, nh, PixelFormat.Format32bppArgb);
                                                         }
                                                         bool ok;
+                                                        long t0 = CaptureClock.ElapsedMilliseconds;
                                                         using (var wg = Graphics.FromImage(_captureScratch))
                                                         {
                                                             wg.SetClip(new Rectangle(0, 0, wrPrint.Width, wrPrint.Height));
@@ -335,6 +387,9 @@ namespace LyricsMeter
                                                             try { ok = PrintWindow(cur, wdc, 2 /* PW_RENDERFULLCONTENT */); }
                                                             finally { wg.ReleaseHdc(wdc); }
                                                         }
+                                                        long elapsed = CaptureClock.ElapsedMilliseconds - t0;
+                                                        printMsTotal += elapsed;
+                                                        if (elapsed > slowestMs) { slowestMs = elapsed; slowestClass = c; }
                                                         if (ok)
                                                         {
                                                             var srcRect = new Rectangle(inter.Left - wrPrint.Left, inter.Top - wrPrint.Top, inter.Width, inter.Height);
@@ -348,15 +403,39 @@ namespace LyricsMeter
                                                                 bool valid = nonBlack >= 0.04f && (opaque >= 0.15f || gdiNoAlpha);
                                                                 if (valid)
                                                                 {
-                                                                    var crop = new Bitmap(validSrc.Width, validSrc.Height, PixelFormat.Format32bppArgb);
-                                                                    using (var cg = Graphics.FromImage(crop))
-                                                                    {
-                                                                        cg.CompositingMode = CompositingMode.SourceCopy;
-                                                                        cg.DrawImage(_captureScratch, new Rectangle(0, 0, crop.Width, crop.Height), validSrc, GraphicsUnit.Pixel);
-                                                                    }
-                                                                    if (gdiNoAlpha) ForceOpaqueAlpha(crop);
                                                                     var dstRect = new Rectangle(inter.Left - target.Left + (validSrc.Left - srcRect.Left), inter.Top - target.Top + (validSrc.Top - srcRect.Top), validSrc.Width, validSrc.Height);
-                                                                    layers.Add(Tuple.Create(crop, dstRect));
+                                                                    if (gdiNoAlpha)
+                                                                    {
+                                                                        var crop = new Bitmap(validSrc.Width, validSrc.Height, PixelFormat.Format32bppArgb);
+                                                                        using (var cg = Graphics.FromImage(crop))
+                                                                        {
+                                                                            cg.CompositingMode = CompositingMode.SourceCopy;
+                                                                            cg.DrawImage(_captureScratch, new Rectangle(0, 0, crop.Width, crop.Height), validSrc, GraphicsUnit.Pixel);
+                                                                        }
+                                                                        ForceOpaqueAlpha(crop);
+                                                                        layers.Add(Tuple.Create(crop, dstRect));
+                                                                    }
+                                                                    else
+                                                                    {
+                                                                        // Fast single-layer shortcut: skip extra crop alloc when opaque covers whole target
+                                                                        if (wrVis.Contains(target) && opaque >= 0.90f && layers.Count == 0)
+                                                                        {
+                                                                            var direct = new Bitmap(target.Width, target.Height, PixelFormat.Format32bppArgb);
+                                                                            using (var dg = Graphics.FromImage(direct))
+                                                                            {
+                                                                                dg.CompositingMode = CompositingMode.SourceCopy;
+                                                                                dg.DrawImage(_captureScratch, new Rectangle(0, 0, target.Width, target.Height), srcRect, GraphicsUnit.Pixel);
+                                                                            }
+                                                                            return direct;
+                                                                        }
+                                                                        var crop = new Bitmap(validSrc.Width, validSrc.Height, PixelFormat.Format32bppArgb);
+                                                                        using (var cg = Graphics.FromImage(crop))
+                                                                        {
+                                                                            cg.CompositingMode = CompositingMode.SourceCopy;
+                                                                            cg.DrawImage(_captureScratch, new Rectangle(0, 0, crop.Width, crop.Height), validSrc, GraphicsUnit.Pixel);
+                                                                        }
+                                                                        layers.Add(Tuple.Create(crop, dstRect));
+                                                                    }
                                                                     if (wrVis.Contains(target) && (opaque >= 0.90f || gdiNoAlpha)) break;
                                                                 }
                                                             }
@@ -373,6 +452,7 @@ namespace LyricsMeter
                     cur = GetWindow(cur, 2 /* GW_HWNDNEXT */);
                 }
 
+                usedWallpaper = true;
                 Bitmap baseWp = GetWallpaperCrop(target);
                 if (baseWp == null && layers.Count == 0) return null;
                 Bitmap canvas = baseWp ?? new Bitmap(target.Width, target.Height, PixelFormat.Format32bppArgb);
@@ -399,6 +479,16 @@ namespace LyricsMeter
             {
                 for (int i = 0; i < layers.Count; i++)
                     if (layers[i].Item1 != null) layers[i].Item1.Dispose();
+                if (!usedWallpaper) TrimWallpaperIfIdle();
+                System.Threading.Interlocked.Exchange(ref _lastCaptureMs, printMsTotal);
+                long nowMs = CaptureClock.ElapsedMilliseconds;
+                if (slowestMs >= 35 && nowMs - _lastSlowLogMs >= 30000L)
+                {
+                    _lastSlowLogMs = nowMs;
+                    AppLog.Info("Glass", string.Format("Slow PrintWindow={0}ms total={1}ms class={2} backoff={3}ms",
+                        slowestMs, printMsTotal, slowestClass, StationaryCaptureIntervalMs));
+                }
+                System.Threading.Interlocked.Exchange(ref _capturingGlobal, 0);
             }
         }
 
@@ -462,6 +552,14 @@ namespace LyricsMeter
             }
         }
         [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr h,IntPtr after,int x,int y,int w,int hgt,uint flags);
+        internal static void MovePopupFast(Form form, int x, int y)
+        {
+            if (form == null || form.IsDisposed || !form.IsHandleCreated) return;
+            SetWindowPos(form.Handle, IntPtr.Zero, x, y, 0, 0, 0x0001u | 0x0004u | 0x0010u /* SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE */);
+            BackdropHost host;
+            if (Hosts.TryGetValue(form, out host) && host != null && !host.IsDisposed && host.EnabledBackdrop && host.Visible)
+                SetWindowPos(host.Handle, form.Handle, x + host.Bevel, y + host.Bevel, 0, 0, 0x0001u | 0x0010u /* SWP_NOSIZE | SWP_NOACTIVATE */);
+        }
         [StructLayout(LayoutKind.Sequential)] private struct NativePoint { internal int X,Y; }
         [StructLayout(LayoutKind.Sequential)] private struct NativeSize { internal int Width,Height; }
         [StructLayout(LayoutKind.Sequential,Pack=1)] private struct Blend { internal byte Operation,Flags,Alpha,Format; }

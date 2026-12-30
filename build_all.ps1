@@ -9,7 +9,7 @@ foreach ($arch in @("x64", "x86", "AnyCpu", "arm")) {
 Copy-Item "$bin\LyricsMeter-x64.exe" -Destination "$bin\LyricsMeter.exe" -Force
 
 # Create portable distribution zip
-$zipPath = Join-Path $bin "LyricsMeter-v0.4.12.zip"
+$zipPath = Join-Path $bin "LyricsMeter-v0.4.13.zip"
 $packageFiles = @(
     (Join-Path $bin "LyricsMeter.exe"),
     (Join-Path $bin "LyricsMeter-x64.exe"),
@@ -20,6 +20,8 @@ $packageFiles = @(
     (Join-Path $PSScriptRoot "README.md"),
     (Join-Path $PSScriptRoot "LICENSE")
 )
+$nativeDll = Join-Path $bin "LyricsMeterGfx.dll"
+if (Test-Path -LiteralPath $nativeDll) { $packageFiles += $nativeDll }
 Compress-Archive -LiteralPath $packageFiles -DestinationPath $zipPath -Force
 
 # Generate SHA256SUMS.txt
@@ -29,7 +31,7 @@ $hashTargets = @(
     "LyricsMeter-x86.exe",
     "LyricsMeter-AnyCpu.exe",
     "LyricsMeter-arm.exe",
-    "LyricsMeter-v0.4.12.zip"
+    "LyricsMeter-v0.4.13.zip"
 )
 $lines = foreach ($name in $hashTargets) {
     $h = (Get-FileHash (Join-Path $bin $name) -Algorithm SHA256).Hash.ToLowerInvariant()

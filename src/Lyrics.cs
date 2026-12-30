@@ -171,6 +171,41 @@ namespace LyricsMeter
             // Never return or cache a CJK-only lyric result for a non-CJK track/video.
             bool queryHasCjk = Lyrics.ContainsCjk(song.Title) || Lyrics.ContainsCjk(song.Artist);
 
+            // Resolve canonical (trackName, artistName) first for browser/YouTube uploads or
+            // ambiguous metadata so we never hallucinate lyrics or mismatch artists.
+            string queryTitle = songTitle;
+            string queryArtist = leadArtist;
+            if (song.IsBrowser || string.IsNullOrWhiteSpace(leadArtist))
+            {
+                var resolved = await ResolveCanonicalTrackAsync(song, songTitle, leadArtist, token);
+                if (resolved != null)
+                {
+                    queryTitle = resolved.TrackName;
+                    queryArtist = resolved.ArtistName;
+                    song = new PlayingMedia
+                    {
+                        Source = song.Source,
+                        Title = queryTitle,
+                        Artist = queryArtist,
+                        Album = !string.IsNullOrWhiteSpace(resolved.AlbumName) ? resolved.AlbumName : song.Album,
+                        Duration = song.Duration > 0 ? song.Duration : resolved.DurationSec
+                    };
+                    leadArtist = LeadArtist(song);
+                    if (string.IsNullOrWhiteSpace(leadArtist)) leadArtist = queryArtist;
+                    titles = new[] { queryTitle };
+                    artists = new[] { leadArtist };
+                    songTitle = queryTitle;
+                    queryHasCjk = Lyrics.ContainsCjk(queryTitle) || Lyrics.ContainsCjk(queryArtist);
+                }
+                else if (song.IsBrowser)
+                {
+                    // Browser video didn't match a verified recording and lacks strict title+artist credit
+                    if (string.IsNullOrWhiteSpace(leadArtist) || string.IsNullOrWhiteSpace(songTitle)) return null;
+                    var yt = await FindLrclibAsync(song, new[] { songTitle }, new[] { leadArtist }, leadArtist, token);
+                    return RejectBadLyric(yt, queryHasCjk);
+                }
+            }
+
             // Browser metadata may describe any video. Never reuse loose cached
             // matches or title-only fallbacks without a verified track identity.
             if (song.IsBrowser && string.IsNullOrEmpty(selectedSource))
@@ -244,8 +279,73 @@ namespace LyricsMeter
             if (plain == null) plain = await FindOvhAsync(song, songTitle, leadArtist, token);
             if (best != null) return Remember(song, leadArtist, best);
             if (plain != null) return Remember(song, leadArtist, plain);
-            var last = await FindSaavnAsync(songTitle, song.Artist, leadArtist, token) ?? await FindCompositionAsync(songTitle, token);
-            return Remember(song, leadArtist, last);
+            var saavn = await FindSaavnAsync(songTitle, song.Artist, leadArtist, token);
+            if (saavn != null) return Remember(song, leadArtist, saavn);
+            // Only consult the classical corpus when no modern artist credit exists (prevents wrong-artist hits)
+            if (string.IsNullOrWhiteSpace(leadArtist))
+                return Remember(song, leadArtist, await FindCompositionAsync(songTitle, token));
+            return null;
+        }
+
+        [DataContract]
+        private sealed class ItunesResponse { [DataMember] public ItunesTrack[] results { get; set; } }
+        [DataContract]
+        private sealed class ItunesTrack
+        {
+            [DataMember] public string trackName { get; set; }
+            [DataMember] public string artistName { get; set; }
+            [DataMember] public string collectionName { get; set; }
+            [DataMember] public double trackTimeMillis { get; set; }
+        }
+        private sealed class CanonicalTrack
+        {
+            internal string TrackName;
+            internal string ArtistName;
+            internal string AlbumName;
+            internal double DurationSec;
+        }
+
+        /// <summary>
+        /// Resolves a noisy YouTube/local upload title into a verified canonical (Title, Artist)
+        /// via the free iTunes Search catalog before querying lyrics providers. Prevents
+        /// hallucinated lyrics on non-music videos and eliminates artist mismatches.
+        /// </summary>
+        private static async Task<CanonicalTrack> ResolveCanonicalTrackAsync(PlayingMedia song, string title, string artist, CancellationToken token)
+        {
+            if (string.IsNullOrWhiteSpace(title)) return null;
+            string term = string.IsNullOrWhiteSpace(artist) ? title : (title + " " + artist);
+            var resp = await ReadAsync<ItunesResponse>(
+                "https://itunes.apple.com/search?entity=song&limit=6&term=" + Uri.EscapeDataString(term), token);
+            if (resp == null || resp.results == null) return null;
+
+            CanonicalTrack best = null;
+            double bestDiff = double.MaxValue;
+            foreach (var r in resp.results)
+            {
+                if (r == null || string.IsNullOrWhiteSpace(r.trackName) || string.IsNullOrWhiteSpace(r.artistName)) continue;
+                string rTitle = CleanTitle(r.trackName);
+                bool titleOk = Same(rTitle, title);
+                if (!titleOk) continue;
+                if (!string.IsNullOrWhiteSpace(artist) && !ArtistMatches(r.artistName, song.Artist, artist)) continue;
+                double durSec = r.trackTimeMillis > 0 ? r.trackTimeMillis / 1000.0 : 0;
+                double diff = (song.Duration > 0 && durSec > 0) ? Math.Abs(song.Duration - durSec) : 0;
+                if (song.Duration > 0 && durSec > 0 && diff > 45.0) continue;
+                if (diff < bestDiff)
+                {
+                    bestDiff = diff;
+                    best = new CanonicalTrack
+                    {
+                        TrackName = rTitle.Length > 0 ? rTitle : r.trackName.Trim(),
+                        ArtistName = r.artistName.Trim(),
+                        AlbumName = (r.collectionName ?? "").Trim(),
+                        DurationSec = durSec
+                    };
+                }
+            }
+            if (best != null)
+                AppLog.InfoOncePerMinute("canon_" + best.ArtistName + "_" + best.TrackName, "Lyrics",
+                    "Resolved: " + best.ArtistName + " - " + best.TrackName);
+            return best;
         }
 
         /// <summary>
@@ -338,12 +438,17 @@ namespace LyricsMeter
                     if (Rank(matches, titles, song, leadArtist, true).Any()) break;
                 }
                 if (Rank(matches, titles, song, leadArtist, true).Any()) break;
-                AddRecords(matches, seen, await ReadAsync<Record[]>(searchApi + query, token));
-                if (Rank(matches, titles, song, leadArtist, true).Any()) break;
+                // Only fall back to title-only LRCLIB search when we have NO artist credit at all.
+                if (string.IsNullOrWhiteSpace(leadArtist))
+                {
+                    AddRecords(matches, seen, await ReadAsync<Record[]>(searchApi + query, token));
+                    if (Rank(matches, titles, song, leadArtist, true).Any()) break;
+                }
             }
             Record[] found = matches.ToArray();
             var ranked = Rank(found, titles, song, leadArtist, true).Take(3).ToArray();
-            if (ranked.Length == 0 && !song.IsBrowser)
+            // Never return wrong-artist lyrics when an artist credit is known!
+            if (ranked.Length == 0 && !song.IsBrowser && string.IsNullOrWhiteSpace(leadArtist))
                 ranked = Rank(found, titles, song, leadArtist, false).Take(3).ToArray();
 
             Lyrics plain = null;
@@ -351,8 +456,10 @@ namespace LyricsMeter
             {
                 var record = await ReadAsync<Record>("https://lrclib.net/api/get/" + hit.id, token);
                 if (record == null) continue;
+                // Verify both title AND artist strictly before accepting any LRCLIB record.
                 if (song.IsBrowser && (!Same(CleanTitle(record.trackName), titles[0]) ||
                     !ArtistMatches(record.artistName, leadArtist, leadArtist))) continue;
+                if (!string.IsNullOrWhiteSpace(leadArtist) && !ArtistMatches(record.artistName, song.Artist, leadArtist)) continue;
                 // Keep timed lyrics even when the listed duration differs: videos and
                 // remasters routinely run 30-60s longer than the album track, and an
                 // offset lyric is far more useful than a frozen unsynced block.
